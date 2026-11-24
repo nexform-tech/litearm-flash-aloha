@@ -1,0 +1,20 @@
+name: Notify DingTalk
+
+on:
+  issues:
+    types: [opened, closed, reopened, assigned]
+  issue_comment:
+    types: [created]
+  pull_request:
+    types: [opened, closed, reopened, ready_for_review]
+  push:
+    branches: [main]
+    paths-ignore:
+      - .github/workflows/notify-dingtalk.yml
+
+jobs:
+  notify:
+    uses: nexform-tech/workflows/.github/workflows/notify-dingtalk-reusable.yml@main
+    secrets:
+      DING_TALK_TOKEN: ${{ secrets.DING_TALK_TOKEN }}
+      NEXFORM_MEMBERS_JSON: ${{ secrets.NEXFORM_MEMBERS_JSON }}
