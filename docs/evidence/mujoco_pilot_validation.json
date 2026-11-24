@@ -1,0 +1,36 @@
+{
+  "codebase_version": "v3.0",
+  "episodes": 2,
+  "frames": 612,
+  "fps": 30,
+  "robot_type": "litearm_grip_camera",
+  "rgb_size_wh": [
+    640,
+    480
+  ],
+  "split_cells": {
+    "train": 1,
+    "test": 1
+  },
+  "split_rows": {
+    "train": "0:1",
+    "test": "1:2"
+  },
+  "unique_start_positions": 2,
+  "action_state_timestamp_frame_indices_verified": true,
+  "video_checks": {
+    "observation.images.wrist": {
+      "decoded_frames": 612,
+      "shards": 1,
+      "max_pts_error_s": 0.0
+    },
+    "observation.images.front": {
+      "decoded_frames": 612,
+      "shards": 1,
+      "max_pts_error_s": 0.0
+    }
+  },
+  "lift_min_m": 0.07179828210035014,
+  "place_xy_p95_m": 0.0005832564088299138,
+  "all_imported_episodes_success": true
+}

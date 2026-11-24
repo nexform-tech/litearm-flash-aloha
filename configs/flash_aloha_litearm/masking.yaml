@@ -1,0 +1,121 @@
+# Flash ALOHA / ALOHA Lightning masking config, adapted to the single-arm
+# LiteArm + LiteGrip rig.  Read by occlusion_masking.flash_aloha; nothing about
+# a mask is hard-coded.  See ../../FLASH_ALOHA_REPRO_REPORT.md for the
+# calibration and the deviations from the upstream ARX setup.
+#
+# Upstream rotates nothing here: a ``project`` polygon sits at the named link
+# with the axes of the arm base, so the rectangles below are written in the
+# LiteArm base frame (X towards the work area, Y lateral, Z up).  Upstream's
+# 0.45 x 0.75 m wrist rectangle is rotated 90 degrees because the LiteArm arm
+# approaches the workspace along +X rather than along the upstream arm's axis.
+
+calibration:
+  # Width and height of the images the intrinsics were calibrated at.
+  image_size: [480, 360]
+  # Forward-kinematics model.  Upstream names a URDF; the LiteArm asset ships a
+  # self-contained MJCF used by the MuJoCo simulator, so the key is ``model``.
+  model: ../../../litearm-vla-sim/isaac_usd/mjcf/litearm7_gripper.xml
+  links: {base: base_link, wrist: Link6, end_effector: grip_base_link}
+  joints_per_arm: 7
+  overhead_camera:
+    name: flash_overhead
+    intrinsics: calibration/flash_overhead_intrinsics.npy
+  arms:
+    self:
+      wrist_camera: flash_wrist
+      intrinsics: calibration/flash_wrist_intrinsics.npy
+      camera_on_end_effector: calibration/flash_wrist_ee_to_camera.npy
+      base_in_overhead: calibration/flash_overhead_base.npz
+
+# Reusable operations (YAML anchors), as in the upstream masking.yaml.
+definitions:
+  # Paper rectangle (0.45 x 0.75 m, 0.1 m below the wrist) rotated into the
+  # LiteArm frame: 0.75 m along -X (behind the gripper, towards the base) and
+  # 0.45 m along Y, with the upstream lateral offset (-0.35 .. 0.1 m in Y).
+  overhead_wrist_rectangle: &overhead_wrist_rectangle
+    project:
+      camera: overhead
+      frame: wrist
+      arm: self
+      corners: [[0.15, -0.35, -0.1], [0.15, 0.1, -0.1],
+                [-0.6, 0.1, -0.1], [-0.6, -0.35, -0.1]]
+  # The same size, recentred laterally on the wrist.
+  overhead_wrist_rectangle_centered: &overhead_wrist_rectangle_centered
+    project:
+      camera: overhead
+      frame: wrist
+      arm: self
+      corners: [[0.15, -0.225, -0.1], [0.15, 0.225, -0.1],
+                [-0.6, 0.225, -0.1], [-0.6, -0.225, -0.1]]
+  # Calibration-split result written by scripts/tune_flash_aloha.py; it ends at
+  # the wrist so the gripper and target in front of it keep their pixels.
+  overhead_wrist_rectangle_tuned: &overhead_wrist_rectangle_tuned
+    project:
+      camera: overhead
+      frame: wrist
+      arm: self
+      corners: [[0.0, -0.2, -0.1], [0.0, 0.2, -0.1],
+                [-0.6, 0.2, -0.1], [-0.6, -0.2, -0.1]]
+  # Upstream corners copied verbatim (no rotation).  Kept as a negative control
+  # for what a literal transfer of the ARX base frame does on this rig.
+  overhead_wrist_rectangle_literal: &overhead_wrist_rectangle_literal
+    project:
+      camera: overhead
+      frame: wrist
+      arm: self
+      corners: [[-0.15, -0.15, -0.1], [0.1, -0.15, -0.1],
+                [0.1, 0.6, -0.1], [-0.35, 0.6, -0.1]]
+  # Upstream wrist-camera operations for the other arm.  A single-arm setup has
+  # no other arm, so the Masker skips them; they are kept for fidelity.
+  other_arm_side: &other_arm_side
+    project:
+      camera: wrist
+      frame: end_effector
+      arm: other
+      corners: [[-0.1, -0.6, -0.1], [-0.1, 0.1, -0.1], [-0.1, 0.1, 0.2], [-0.1, -0.6, 0.2]]
+  other_arm_top: &other_arm_top
+    project:
+      camera: wrist
+      frame: end_effector
+      arm: other
+      corners: [[-0.4, 0.1, 0.2], [-0.1, 0.1, 0.2], [-0.1, -0.6, 0.2], [-0.4, -0.6, 0.2]]
+  other_arm_bottom: &other_arm_bottom
+    project:
+      camera: wrist
+      frame: end_effector
+      arm: other
+      corners: [[-0.4, 0.1, -0.3], [-0.1, 0.1, -0.1], [-0.1, -0.6, -0.1], [-0.4, -0.6, -0.3]]
+  # Upstream moving_block wall, 0.7 m in front of the base.
+  front_wall: &front_wall
+    project:
+      camera: wrist
+      frame: base
+      arm: self
+      corners: [[0.7, 0, -0.25], [0.7, 1, -0.25], [0.7, 1, 0.5], [0.7, 0, 0.5]]
+  overhead_top_quarter: &overhead_top_quarter
+    region: {camera: overhead, x: [0, 1], y: [0, 0.25]}
+  overhead_left_columns: &overhead_left_columns
+    region: {camera: overhead, x: [0, 0.28125], y: [0, 1]}
+  overhead_right_columns: &overhead_right_columns
+    region: {camera: overhead, x: [0.734375, 1], y: [0, 1]}
+  no_proprioception: &no_proprioception
+    zero: proprioception
+
+# "prioproceptive" is the spelling the upstream recipes and checkpoints use.
+strategies:
+  # The shipped bimanual strategy evaluated as a single-arm setup: only the
+  # overhead rectangle applies (the other-arm wrist operations are skipped).
+  end_effector: [*overhead_wrist_rectangle, *other_arm_side, *other_arm_top, *other_arm_bottom]
+  end_effector_centered: [*overhead_wrist_rectangle_centered]
+  end_effector_tuned: [*overhead_wrist_rectangle_tuned]
+  end_effector_literal: [*overhead_wrist_rectangle_literal]
+  end_effector_and_prioproceptive: [*overhead_wrist_rectangle, *no_proprioception]
+  end_effector_and_arm_cameras: [*overhead_wrist_rectangle, {blank: wrist}]
+  end_effector_tuned_and_arm_cameras: [*overhead_wrist_rectangle_tuned, {blank: wrist}]
+  moving_block: [*front_wall, *overhead_top_quarter]
+  prioproceptive_and_moving_block: [*front_wall, *overhead_top_quarter, *no_proprioception]
+  prioproceptive: [*no_proprioception]
+  arm_cameras: [{blank: wrist}]
+  arm_cameras_and_prioproceptive: [{blank: wrist}, *no_proprioception]
+  overhead_left_90px: [*overhead_left_columns]
+  left_right_overhead: [*overhead_left_columns, *overhead_right_columns]

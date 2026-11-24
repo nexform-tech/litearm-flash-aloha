@@ -1,0 +1,7 @@
+# Offline example for a two-camera LiteArm export. Inspect your own camera keys.
+strategies:
+  overhead_left_edge:
+    - region:
+        camera: observation.images.front
+        x: [0.0, 0.12]
+        y: [0.0, 1.0]

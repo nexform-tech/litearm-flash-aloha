@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "litearm-flash-aloha"
+version = "0.1.0"
+description = "Flash ALOHA-inspired masking and simulated LeRobot data collection for LiteArm"
+readme = "README.md"
+license-files = ["licenses/flash-aloha-MIT.txt"]
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "opencv-python-headless>=4.9,<4.13",
+  "PyYAML>=5.4",
+]
+
+[project.optional-dependencies]
+lerobot = ["lerobot==0.4.4", "av>=15,<16", "pyarrow>=15"]
+sim = ["mujoco==3.15.0"]
+analysis = ["matplotlib>=3.5", "Pillow>=9"]
+bench = ["torch>=2.2.1", "matplotlib>=3.5"]
+test = ["pytest>=7", "torch>=2.2.1"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

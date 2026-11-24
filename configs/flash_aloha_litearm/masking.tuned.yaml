@@ -1,0 +1,233 @@
+calibration:
+  image_size:
+  - 480
+  - 360
+  model: ../../../litearm-vla-sim/isaac_usd/mjcf/litearm7_gripper.xml
+  links:
+    base: base_link
+    wrist: Link6
+    end_effector: grip_base_link
+  joints_per_arm: 7
+  overhead_camera:
+    name: flash_overhead
+    intrinsics: calibration/flash_overhead_intrinsics.npy
+  arms:
+    self:
+      wrist_camera: flash_wrist
+      intrinsics: calibration/flash_wrist_intrinsics.npy
+      camera_on_end_effector: calibration/flash_wrist_ee_to_camera.npy
+      base_in_overhead: calibration/flash_overhead_base.npz
+definitions:
+  overhead_wrist_rectangle: &id001
+    project:
+      camera: overhead
+      frame: wrist
+      arm: self
+      corners:
+      - - 0.15
+        - -0.35
+        - -0.1
+      - - 0.15
+        - 0.1
+        - -0.1
+      - - -0.6
+        - 0.1
+        - -0.1
+      - - -0.6
+        - -0.35
+        - -0.1
+  overhead_wrist_rectangle_centered: &id005
+    project:
+      camera: overhead
+      frame: wrist
+      arm: self
+      corners:
+      - - 0.15
+        - -0.225
+        - -0.1
+      - - 0.15
+        - 0.225
+        - -0.1
+      - - -0.6
+        - 0.225
+        - -0.1
+      - - -0.6
+        - -0.225
+        - -0.1
+  overhead_wrist_rectangle_tuned: &id006
+    project:
+      camera: overhead
+      frame: wrist
+      arm: self
+      corners:
+      - - -0.02
+        - -0.19999999999999998
+        - 0.1
+      - - -0.02
+        - 0.4
+        - 0.1
+      - - -0.4
+        - 0.4
+        - 0.1
+      - - -0.4
+        - -0.19999999999999998
+        - 0.1
+  overhead_wrist_rectangle_literal: &id007
+    project:
+      camera: overhead
+      frame: wrist
+      arm: self
+      corners:
+      - - -0.15
+        - -0.15
+        - -0.1
+      - - 0.1
+        - -0.15
+        - -0.1
+      - - 0.1
+        - 0.6
+        - -0.1
+      - - -0.35
+        - 0.6
+        - -0.1
+  other_arm_side: &id002
+    project:
+      camera: wrist
+      frame: end_effector
+      arm: other
+      corners:
+      - - -0.1
+        - -0.6
+        - -0.1
+      - - -0.1
+        - 0.1
+        - -0.1
+      - - -0.1
+        - 0.1
+        - 0.2
+      - - -0.1
+        - -0.6
+        - 0.2
+  other_arm_top: &id003
+    project:
+      camera: wrist
+      frame: end_effector
+      arm: other
+      corners:
+      - - -0.4
+        - 0.1
+        - 0.2
+      - - -0.1
+        - 0.1
+        - 0.2
+      - - -0.1
+        - -0.6
+        - 0.2
+      - - -0.4
+        - -0.6
+        - 0.2
+  other_arm_bottom: &id004
+    project:
+      camera: wrist
+      frame: end_effector
+      arm: other
+      corners:
+      - - -0.4
+        - 0.1
+        - -0.3
+      - - -0.1
+        - 0.1
+        - -0.1
+      - - -0.1
+        - -0.6
+        - -0.1
+      - - -0.4
+        - -0.6
+        - -0.3
+  front_wall: &id009
+    project:
+      camera: wrist
+      frame: base
+      arm: self
+      corners:
+      - - 0.7
+        - 0
+        - -0.25
+      - - 0.7
+        - 1
+        - -0.25
+      - - 0.7
+        - 1
+        - 0.5
+      - - 0.7
+        - 0
+        - 0.5
+  overhead_top_quarter: &id010
+    region:
+      camera: overhead
+      x:
+      - 0
+      - 1
+      y:
+      - 0
+      - 0.25
+  overhead_left_columns: &id011
+    region:
+      camera: overhead
+      x:
+      - 0
+      - 0.28125
+      y:
+      - 0
+      - 1
+  overhead_right_columns: &id012
+    region:
+      camera: overhead
+      x:
+      - 0.734375
+      - 1
+      y:
+      - 0
+      - 1
+  no_proprioception: &id008
+    zero: proprioception
+strategies:
+  end_effector:
+  - *id001
+  - *id002
+  - *id003
+  - *id004
+  end_effector_centered:
+  - *id005
+  end_effector_tuned:
+  - *id006
+  end_effector_literal:
+  - *id007
+  end_effector_and_prioproceptive:
+  - *id001
+  - *id008
+  end_effector_and_arm_cameras:
+  - *id001
+  - blank: wrist
+  end_effector_tuned_and_arm_cameras:
+  - *id006
+  - blank: wrist
+  moving_block:
+  - *id009
+  - *id010
+  prioproceptive_and_moving_block:
+  - *id009
+  - *id010
+  - *id008
+  prioproceptive:
+  - *id008
+  arm_cameras:
+  - blank: wrist
+  arm_cameras_and_prioproceptive:
+  - blank: wrist
+  - *id008
+  overhead_left_90px:
+  - *id011
+  left_right_overhead:
+  - *id011
+  - *id012

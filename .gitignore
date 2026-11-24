@@ -1,0 +1,31 @@
+# Python and project environments
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage*
+.venv/
+venv/
+build/
+dist/
+
+# Local calibration and credentials
+.env
+.env.*
+*.local.yaml
+*.local.json
+
+# Generated data and media
+data/
+outputs/
+runs/
+*.log
+MUJOCO_LOG.TXT
+*.parquet
+*.zarr/
+*.mp4
+*.mkv
+*.pt
+*.pth
+*.safetensors

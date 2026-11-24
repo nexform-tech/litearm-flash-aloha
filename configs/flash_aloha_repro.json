@@ -1,0 +1,396 @@
+{
+  "resolution_hw": [
+    360,
+    480
+  ],
+  "states_per_phase": 4,
+  "repair_window_frames": 16,
+  "poses": {
+    "rear": {
+      "shoulder": [
+        -0.23,
+        -0.02,
+        0.55
+      ],
+      "torso": [
+        -0.31,
+        0.15,
+        0.39
+      ],
+      "head": [
+        -0.31,
+        0.12,
+        0.78
+      ],
+      "body_yaw": 90,
+      "grip_yaw": 180,
+      "arm_lengths": [
+        0.3,
+        0.28
+      ]
+    },
+    "left": {
+      "shoulder": [
+        0.34,
+        -0.31,
+        0.53
+      ],
+      "torso": [
+        0.47,
+        -0.42,
+        0.34
+      ],
+      "head": [
+        0.38,
+        -0.35,
+        0.73
+      ],
+      "body_yaw": 0,
+      "grip_yaw": 88,
+      "arm_lengths": [
+        0.33,
+        0.3
+      ]
+    },
+    "right": {
+      "shoulder": [
+        0.43,
+        0.34,
+        0.54
+      ],
+      "torso": [
+        0.55,
+        0.43,
+        0.36
+      ],
+      "head": [
+        0.44,
+        0.38,
+        0.77
+      ],
+      "body_yaw": 0,
+      "grip_yaw": -88,
+      "arm_lengths": [
+        0.32,
+        0.29
+      ]
+    },
+    "lean": {
+      "shoulder": [
+        0.54,
+        -0.24,
+        0.57
+      ],
+      "torso": [
+        0.68,
+        -0.33,
+        0.41
+      ],
+      "head": [
+        0.46,
+        -0.22,
+        0.68
+      ],
+      "body_yaw": 35,
+      "grip_yaw": 10,
+      "arm_lengths": [
+        0.31,
+        0.28
+      ]
+    }
+  },
+  "outfits": {
+    "bare": {
+      "shirt": [
+        0.1,
+        0.16,
+        0.28
+      ],
+      "skin": [
+        0.8,
+        0.56,
+        0.43
+      ]
+    },
+    "glove": {
+      "shirt": [
+        0.1,
+        0.16,
+        0.28
+      ],
+      "skin": [
+        0.8,
+        0.56,
+        0.43
+      ],
+      "glove": [
+        0.04,
+        0.1,
+        0.23
+      ]
+    },
+    "sleeve": {
+      "shirt": [
+        0.13,
+        0.16,
+        0.18
+      ],
+      "skin": [
+        0.51,
+        0.31,
+        0.2
+      ],
+      "long_sleeve": true
+    },
+    "bright": {
+      "shirt": [
+        0.76,
+        0.28,
+        0.12
+      ],
+      "skin": [
+        0.64,
+        0.41,
+        0.3
+      ]
+    }
+  },
+  "conditions": {
+    "neutral": {
+      "lighting": "neutral",
+      "props": "none",
+      "target": "orange_block",
+      "surface": "gray"
+    },
+    "dim": {
+      "lighting": "dim",
+      "props": "none",
+      "target": "orange_block",
+      "surface": "gray"
+    },
+    "backlit": {
+      "lighting": "backlit",
+      "props": "none",
+      "target": "orange_block",
+      "surface": "gray"
+    },
+    "clutter_only": {
+      "lighting": "neutral",
+      "props": "tools",
+      "target": "orange_block",
+      "surface": "gray"
+    },
+    "blue_tools": {
+      "lighting": "cold",
+      "props": "tools",
+      "target": "blue_round",
+      "surface": "sand"
+    },
+    "metal_workbench": {
+      "lighting": "warm",
+      "props": "tools",
+      "target": "metal_round",
+      "surface": "dark"
+    },
+    "warm_bench": {
+      "lighting": "warm",
+      "props": "mat",
+      "target": "orange_block",
+      "surface": "sand"
+    },
+    "similar_parts": {
+      "lighting": "neutral",
+      "props": "lookalike",
+      "target": "orange_block",
+      "surface": "sand"
+    },
+    "bin_wall": {
+      "lighting": "backlit",
+      "props": "tray_wall",
+      "target": "blue_round",
+      "surface": "dark"
+    }
+  },
+  "minimum_visible_pixels": {
+    "object": 80,
+    "gripper": 120,
+    "plate": 150
+  },
+  "visibility_ratio": 0.8,
+  "sensitivity_ratios": [
+    0.7,
+    0.8,
+    0.9
+  ],
+  "cameras": {
+    "flash_overhead": {
+      "mount": "world",
+      "position": [
+        0.31,
+        0.0,
+        1.1
+      ],
+      "target": [
+        0.31,
+        -0.04,
+        0.16
+      ],
+      "focal_mm": 18.97119140625,
+      "exposure": -3.0
+    },
+    "flash_wrist": {
+      "mount": "gripper",
+      "asset": "wrist",
+      "exposure": 0.0
+    },
+    "flash_wrist_forward": {
+      "mount": "gripper",
+      "position": [
+        0.039,
+        -0.064,
+        0.065
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.108
+      ],
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "focal_mm": 13.5,
+      "exposure": 0.0
+    },
+    "front_high": {
+      "mount": "world",
+      "position": [
+        0.7,
+        -0.21,
+        0.92
+      ],
+      "target": [
+        0.33,
+        0.055,
+        0.175
+      ],
+      "focal_mm": 32.0,
+      "exposure": -3.0
+    }
+  },
+  "cases": [
+    {
+      "id": "cal_rear",
+      "split": "calibration",
+      "rollout": "act/00",
+      "pose": "rear",
+      "outfit": "bare",
+      "condition": "neutral"
+    },
+    {
+      "id": "cal_left",
+      "split": "calibration",
+      "rollout": "act/00",
+      "pose": "left",
+      "outfit": "bare",
+      "condition": "neutral"
+    },
+    {
+      "id": "cal_right",
+      "split": "calibration",
+      "rollout": "act/00",
+      "pose": "right",
+      "outfit": "bare",
+      "condition": "neutral"
+    },
+    {
+      "id": "rear_reference",
+      "split": "test",
+      "rollout": "act/04",
+      "pose": "rear",
+      "outfit": "bare",
+      "condition": "neutral"
+    },
+    {
+      "id": "rear_dim",
+      "split": "test",
+      "rollout": "act/04",
+      "pose": "rear",
+      "outfit": "bare",
+      "condition": "dim"
+    },
+    {
+      "id": "rear_backlit",
+      "split": "test",
+      "rollout": "act/04",
+      "pose": "rear",
+      "outfit": "bare",
+      "condition": "backlit"
+    },
+    {
+      "id": "rear_blue_glove",
+      "split": "test",
+      "rollout": "act/04",
+      "pose": "rear",
+      "outfit": "glove",
+      "condition": "neutral"
+    },
+    {
+      "id": "rear_tools",
+      "split": "test",
+      "rollout": "act/04",
+      "pose": "rear",
+      "outfit": "bare",
+      "condition": "clutter_only"
+    },
+    {
+      "id": "left_blue_round",
+      "split": "test",
+      "rollout": "smolvla/02",
+      "pose": "left",
+      "outfit": "sleeve",
+      "condition": "blue_tools"
+    },
+    {
+      "id": "right_reflective",
+      "split": "test",
+      "rollout": "smolvla/01",
+      "pose": "right",
+      "outfit": "bright",
+      "condition": "metal_workbench"
+    },
+    {
+      "id": "lean_warm",
+      "split": "test",
+      "rollout": "smolvla/04",
+      "pose": "lean",
+      "outfit": "sleeve",
+      "condition": "warm_bench"
+    },
+    {
+      "id": "left_lookalike",
+      "split": "test",
+      "rollout": "act/03",
+      "pose": "left",
+      "outfit": "bright",
+      "condition": "similar_parts"
+    },
+    {
+      "id": "right_bin_wall",
+      "split": "test",
+      "rollout": "smolvla/03",
+      "pose": "right",
+      "outfit": "glove",
+      "condition": "bin_wall"
+    },
+    {
+      "id": "rear_early_release",
+      "split": "test",
+      "rollout": "smolvla/00",
+      "pose": "rear",
+      "outfit": "bright",
+      "condition": "neutral"
+    }
+  ]
+}

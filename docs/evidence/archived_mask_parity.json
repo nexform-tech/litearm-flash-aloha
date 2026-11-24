@@ -1,0 +1,15 @@
+{
+  "same_observation_same_mask": true,
+  "inputs_not_mutated": true,
+  "operator_and_clean_get_same_mask": true,
+  "masked_pixels_are_zero_in_both": true,
+  "resolution_independence_min_iou": 0.9943499228088045,
+  "contract_digest": "5775c83a7dac5fdbedeae1f64f328686eb1f98bb3685a2549e133a3efe013ed0",
+  "contract_mismatch_refused": true,
+  "contract_mismatch_message": "Masking contract mismatch for strategy 'end_effector_tuned': the masking config or calibration differs from the one the checkpoint was trained with",
+  "prioproceptive_zeroes_qpos": true,
+  "arm_cameras_blanks_wrist": true,
+  "mask_depends_on_qpos": true,
+  "frames_checked": 3,
+  "all_passed": true
+}
