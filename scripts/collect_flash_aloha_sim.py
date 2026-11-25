@@ -50,6 +50,7 @@ CAMERAS = {
     "table_tight": ((0.44, 0.04, 0.59), (0.325, 0.035, 0.145), 38.0, (-1, 0, 0)),
     "table_steep": ((0.515, 0.035, 0.69), (0.36, 0.038, 0.145), 37.0, (-1, 0, 0)),
     "table_high": ((0.50, 0.053, 0.98), (0.232, 0.055, 0.20), 43.0, (-1, 0, 0)),
+    "table_outward": ((0.50, 0.053, 0.98), (0.380, 0.055, 0.20), 39.0, (-1, 0, 0)),
 }
 
 
@@ -614,7 +615,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("probe", "collect", "plan"))
     parser.add_argument("--out", required=True, type=Path, help="fresh output directory")
-    parser.add_argument("--camera", choices=CAMERAS, default="table_high")
+    parser.add_argument("--camera", choices=CAMERAS, default="table_outward")
     parser.add_argument("--operator", choices=("rear", "none"), default="rear")
     parser.add_argument("--train", type=int, default=1)
     parser.add_argument("--test", type=int, default=1)
