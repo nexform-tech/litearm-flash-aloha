@@ -12,7 +12,7 @@ from time import perf_counter
 
 from build_dataset import (
     GRIP, GRIP_CLOSED, OBJECT, ROBOT, USD, WRIST, CameraSensor, RtxCamera, app,
-    app_utils, camera_intrinsics, label, local_look_at, prims, rep, stage_utils, usd_world,
+    app_utils, camera_intrinsics, hide_tcp_guides, label, local_look_at, prims, rep, stage_utils, usd_world,
 )
 import cv2
 import numpy as np
@@ -56,6 +56,7 @@ def setup_stage(plan: dict, probe: bool, usd: Path, physics_only: bool):
     if not ok:
         raise RuntimeError(f"failed to open {usd}")
     stage.SetEditTarget(stage.GetSessionLayer())
+    hide_tcp_guides(stage)
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(100000)
     stage.GetPrimAtPath(OBJECT).SetActive(False)

@@ -33,6 +33,7 @@ TASK = "Pick up the small red cube and place it on the green plate."
 X_BOUNDS = (0.235, 0.365)
 Y_BOUNDS = (-0.090, 0.047)
 NX, NY = 10, 8
+REFERENCE_GROUP = 4
 OPERATOR_GROUP = 5
 HAND_MESH = "operator_hand_skin"
 HAND_YAW_QUAT = np.array([0.0, 0.0, 0.0, 1.0])
@@ -97,6 +98,11 @@ def build_scene(contract: CollectionContract) -> mujoco.MjModel:
     from litearm_vla_sim.scene import SceneParams, _lookat_quat, build_spec
 
     spec = build_spec(SceneParams())
+    # The orange end-effector reference mesh overlaps the mounted gripper.
+    # Keep the reference geometry and TCP in the model for FK and physics.
+    if (reference := spec.geom("ee_vis")) is not None:
+        reference.group = REFERENCE_GROUP
+    spec.site("tcp").group = REFERENCE_GROUP
     spec.geom("object_geom").size = [CUBE_HALF] * 3
     spec.geom("object_geom").rgba = [0.90, 0.028, 0.020, 1.0]
     for name, (position, target, fovy, up) in CAMERAS.items():
@@ -189,6 +195,8 @@ class Replay:
         self.data = mujoco.MjData(model)
         self.option = mujoco.MjvOption()
         self.option.geomgroup[3] = 0  # collision proxies
+        self.option.geomgroup[REFERENCE_GROUP] = 0
+        self.option.sitegroup[REFERENCE_GROUP] = 0
         self.hand_id = int(model.body("operator_hand").mocapid[0])
         self.mesh_id = model.mesh(HAND_MESH).id
         self.mesh_origin = model.mesh_pos[self.mesh_id]

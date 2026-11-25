@@ -10,7 +10,7 @@ from time import perf_counter
 from build_dataset import (
     BASE, GRIP, GRIP_CLOSED, OBJECT, ROBOT, ROOT, SIM_ROOT, USD, WRIST, CameraSensor,
     RtxCamera, add_external_camera, app, app_utils, camera_intrinsics, label,
-    local_look_at, prims, rep, stage_utils, usd_world,
+    hide_tcp_guides, local_look_at, prims, rep, stage_utils, usd_world,
 )
 import numpy as np
 from operator_proxy import OperatorProxy, _box, _cylinder, _set_pose, bind, make_material
@@ -357,6 +357,7 @@ def main():
     if not ok:
         raise RuntimeError(f'Cannot open {usd}')
     stage.SetEditTarget(stage.GetSessionLayer())
+    hide_tcp_guides(stage)
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(10000)
     app_utils.play(commit=True)
