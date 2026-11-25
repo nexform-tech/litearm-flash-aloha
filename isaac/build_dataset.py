@@ -28,6 +28,15 @@ OBJECT = "/litearm7_pick_place/Geometry/object"
 GRIP_CLOSED = 0.042726
 
 
+def hide_tcp_guides(stage):
+    """Hide visual references at the gripper mount in the capture layer."""
+    flange = GRIP.rsplit("/", 1)[0]
+    for name in ("ee_vis", "tcp"):
+        guide = UsdGeom.Imageable(stage.GetPrimAtPath(f"{flange}/{name}"))
+        if guide:
+            guide.MakeInvisible()
+
+
 def usd_world(prim):
     # Gf.Matrix4d is row-vector convention: translation lives in the last row.
     # Transpose to the column-vector convention used by the rest of the code.

@@ -12,19 +12,24 @@ from time import perf_counter
 
 from build_dataset import (
     GRIP, GRIP_CLOSED, OBJECT, ROBOT, USD, WRIST, CameraSensor, RtxCamera, app,
-    app_utils, camera_intrinsics, label, local_look_at, prims, rep, stage_utils, usd_world,
+    app_utils, camera_intrinsics, hide_tcp_guides, label, local_look_at, prims, rep, stage_utils, usd_world,
 )
 import cv2
 import numpy as np
 from isaacsim.core.simulation_manager import SimulationManager
 from operator_proxy import OperatorProxy, _set_pose, bind, make_material
+from occlusion_masking.simulation_hand import HAND_PROFILE
 from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
 
 CUBE = "/World/FlashSmallRedCube"
 GEOMETRY = "/litearm7_pick_place/Geometry"
 PLATE = f"{GEOMETRY}/plate"
 PHYSICS_FPS = 120
-VISUAL_PHASES = ("hover", "descend", "close", "carry", "open", "home")
+VISUAL_PHASES = ("hover", "descend", "close", "hold", "carry", "open", "retreat", "home")
+FINGERS = [f"{GRIP}/grip_finger_{side}" for side in ("right", "left")]
+CONTACT_MIN_N = 0.03
+GATE_STABLE_FRAMES = 3
+GATE_TIMEOUT_S = 1.2
 
 
 def write_json(path: Path, value) -> None:
@@ -46,11 +51,12 @@ def add_camera(stage, name, spec):
     return str(camera.GetPath())
 
 
-def setup_stage(plan: dict, probe: bool, usd: Path):
+def setup_stage(plan: dict, probe: bool, usd: Path, physics_only: bool):
     ok, stage = stage_utils.open_stage(str(usd))
     if not ok:
         raise RuntimeError(f"failed to open {usd}")
     stage.SetEditTarget(stage.GetSessionLayer())
+    hide_tcp_guides(stage)
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(100000)
     stage.GetPrimAtPath(OBJECT).SetActive(False)
@@ -62,6 +68,7 @@ def setup_stage(plan: dict, probe: bool, usd: Path):
     UsdPhysics.RigidBodyAPI.Apply(cube_prim)
     UsdPhysics.CollisionAPI.Apply(cube_prim)
     UsdPhysics.MassAPI.Apply(cube_prim).CreateMassAttr(1000 * plan["cube_side_m"] ** 3)
+    PhysxSchema.PhysxContactReportAPI.Apply(cube_prim).CreateThresholdAttr(0.0)
     physics_material = UsdShade.Material.Define(stage, "/World/FlashCubePhysics")
     properties = UsdPhysics.MaterialAPI.Apply(physics_material.GetPrim())
     properties.CreateStaticFrictionAttr(1.0)
@@ -81,17 +88,19 @@ def setup_stage(plan: dict, probe: bool, usd: Path):
     label(f"{GEOMETRY}/table", "table")
     label(PLATE, "plate")
     label(CUBE, "cube")
-    operator = OperatorProxy.behind_robot(stage)
-    for prim in stage.Traverse():
-        if str(prim.GetPath()).startswith(operator.root_path) and prim.IsA(UsdGeom.Gprim):
-            label(str(prim.GetPath()), "operator")
+    operator = None if physics_only else OperatorProxy.behind_robot(stage)
+    if operator:
+        for path in operator.leaf_paths:
+            label(path, "operator")
     paths = {"wrist": WRIST, "front": add_camera(stage, "front", plan["camera_spec"])}
     if probe:
         paths["legacy"] = add_camera(stage, "legacy", plan["baseline_camera_spec"])
     annotators = ["rgb", "semantic_segmentation"] if probe else ["rgb"]
     width, height = plan["frame_size_wh"]
-    sensors = {name: CameraSensor(RtxCamera(path), resolution=(height, width), annotators=annotators)
-               for name, path in paths.items()}
+    sensors = {} if physics_only else {
+        name: CameraSensor(RtxCamera(path), resolution=(height, width), annotators=annotators)
+        for name, path in paths.items()
+    }
     rep.orchestrator.set_capture_on_play(False)
     app_utils.play(commit=True)
     for _ in range(6):
@@ -176,22 +185,52 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
     before = cube.get_world_poses()[0].numpy()[0].copy()
     resolution = plan["frame_size_wh"]
     width, height = resolution
-    desired_frames = {name: int(np.flatnonzero(phases == name)[len(np.flatnonzero(phases == name)) // 2])
-                      for name in VISUAL_PHASES} if probe_index is not None else {}
-    state_rows, object_rows, probe_rows = [], [], []
+    desired_frames = {}
+    if probe_index is not None:
+        for name in VISUAL_PHASES:
+            indices = np.flatnonzero(phases == name)
+            if indices.size:
+                desired_frames[name] = int(indices[len(indices) // 2])
+    state_rows, object_rows, probe_rows, action_rows, phase_rows = [], [], [], [], []
+    tool_rows = []
+    gate_status = {}
+    active_gate = None
+    stable_frames = extra_frames = 0
+    timeout = None
     max_drift = 0.0
+    fps = plan["fps"]
+    gripper_span = plan["gripper_span_rad"]
+    gate_phases = {"hold": "grasp", "open": "release"} if "trajectory_profile" in plan else {}
+    max_wait_frames = round(plan.get("max_gate_extra_wait_s", GATE_TIMEOUT_S) * fps)
     with video_writers(output, width, height, plan["fps"], enabled=probe_index is None and not physics_only) as videos:
-        for index, target in enumerate(targets):
+        index = 0
+        while index < len(targets):
+            target = targets[index]
+            phase = str(phases[index])
             actual = robot.get_dof_positions().numpy()[0].copy()
             position, rotation = [item.numpy()[0].copy() for item in cube.get_world_poses()]
             object_rows.append([*position, *rotation])
-            openness = float(np.clip(1 - np.mean(actual[7:9]) / GRIP_CLOSED, 0.0, 1.0))
-            state_rows.append([*actual[:7], openness * plan["gripper_span_rad"]])
-            phase = str(phases[index])
-            capture = bool(videos) or desired_frames.get(phase) == index
+            grip_pose = [item.numpy()[0] for item in grip.get_world_poses()]
+            tool_rows.append(np.concatenate(grip_pose))
+            jaw_opening = 1 - actual[7:9] / GRIP_CLOSED
+            openness = float(np.clip(jaw_opening.mean(), 0.0, 1.0))
+            state_rows.append([*actual[:7], openness * gripper_span])
+            action_rows.append(target)
+            phase_rows.append(phase)
+            gate = gate_phases.get(phase)
+            if gate != active_gate:
+                active_gate, stable_frames, extra_frames = gate, 0, 0
+            if gate:
+                forces = cube.get_contact_force_matrix(dt=1 / PHYSICS_FPS).numpy()[0]
+                contact_n = np.linalg.norm(forces, axis=1)
+                if gate == "grasp":
+                    ready = jaw_opening.max() <= 0.48 and contact_n.min() >= CONTACT_MIN_N
+                else:
+                    ready = jaw_opening.min() >= 0.78 and contact_n.max() < CONTACT_MIN_N
+                stable_frames = stable_frames + 1 if ready else 0
+            capture = bool(videos) or (extra_frames == 0 and desired_frames.get(phase) == index)
             if capture:
-                grip_pose = [item.numpy()[0] for item in grip.get_world_poses()]
-                operator.set_gripper_pose(*grip_pose)
+                operator.set_gripper_pose(*grip_pose, openness)
                 if videos:
                     rep.orchestrator.step(delta_time=0.0, rt_subframes=1, pause_timeline=False)
                     for name, writer in videos.items():
@@ -200,17 +239,33 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
                     probe_rows.extend(capture_probe(sensors, output, probe_index, phase, operator, resolution))
                 after_render = robot.get_dof_positions().numpy()[0]
                 max_drift = max(max_drift, float(np.max(np.abs(actual - after_render))))
-            closing_slide = GRIP_CLOSED * (1 - target[7] / plan["gripper_span_rad"])
+            closing_slide = GRIP_CLOSED * (1 - target[7] / gripper_span)
             robot.set_dof_position_targets(np.r_[target[:7], closing_slide, closing_slide])
-            SimulationManager.step(steps=PHYSICS_FPS // plan["fps"], update_fabric=fabric)
+            SimulationManager.step(steps=PHYSICS_FPS // fps, update_fabric=fabric)
+            if gate and (index + 1 == len(phases) or phases[index + 1] != phase):
+                if stable_frames < GATE_STABLE_FRAMES:
+                    if extra_frames >= max_wait_frames:
+                        timeout = gate
+                        break
+                    extra_frames += 1
+                    continue
+                gate_status[gate] = {"opening_rad": openness * gripper_span,
+                                     "jaw_contact_n": contact_n.tolist(), "wait_frames": extra_frames}
+            index += 1
     poses = np.asarray(object_rows)
     end = cube.get_world_poses()[0].numpy()[0]
+    phases = np.asarray(phase_rows)
     quality = classify_path(before, poses, end, phases)
+    if gate_phases:
+        quality["gripper_gates"] = gate_status
+        if timeout:
+            quality.update(success=False, reason=f"{timeout} gate timed out")
     quality["max_dof_change_during_render"] = max_drift
     if max_drift > 0.001:
         quality["success"] = False
     np.savez_compressed(output / "trajectory.npz", state=np.asarray(state_rows, dtype=np.float32),
-                        action=targets.astype(np.float32), phase=phases, object_pose=poses)
+                        action=np.asarray(action_rows, dtype=np.float32), phase=phases, object_pose=poses,
+                        tool_pose=np.asarray(tool_rows))
     if probe_rows:
         write_json(output / "camera_rows.json", probe_rows)
     return quality
@@ -230,9 +285,12 @@ def main():
     if not usd.is_file():
         parser.error(f"USD scene does not exist: {usd}")
     plan = json.loads((args.plans / "plans.json").read_text())
+    if type(plan["fps"]) is not int or plan["fps"] <= 0 or PHYSICS_FPS % plan["fps"]:
+        parser.error(f"the recording FPS must divide the {PHYSICS_FPS} Hz physics rate")
     args.out.mkdir(parents=True, exist_ok=False)
-    stage, paths, sensors, operator = setup_stage(plan, args.probe, usd)
-    robot, cube, grip = prims.Articulation(ROBOT), prims.RigidPrim(CUBE), prims.RigidPrim(GRIP)
+    stage, paths, sensors, operator = setup_stage(plan, args.probe, usd, args.physics_only)
+    robot, cube, grip = (prims.Articulation(ROBOT), prims.RigidPrim(CUBE, contact_filter_paths=FINGERS),
+                         prims.RigidPrim(GRIP))
     expected = [f"joint{i}" for i in range(1, 8)]
     if list(robot.dof_names[:7]) != expected or len(robot.dof_names) != 9:
         raise ValueError(f"unexpected articulation DOFs {robot.dof_names}")
@@ -248,24 +306,28 @@ def main():
     with (args.out / "attempts.jsonl").open("x", buffering=1) as log:
         for index, row in enumerate(plan["episodes"][:args.limit], start=1):
             with np.load(args.plans / row["npz"]) as stored:
-                for attempt, (action, reset, offset) in enumerate(zip(
-                        stored["actions"], stored["resets"], stored["grasp_offsets_m"], strict=True)):
+                for attempt, (reset, offset) in enumerate(zip(stored["resets"], stored["grasp_offsets_m"], strict=True)):
+                    if "frame_offsets" in stored:
+                        begin, end = stored["frame_offsets"][attempt:attempt + 2]
+                        action, phase = stored["actions"][begin:end], stored["phase"][begin:end]
+                    else:
+                        action, phase = stored["actions"][attempt], stored["phase"]
                     output = args.out / f"episode_{row['episode']:04d}_attempt_{attempt:02d}"
                     output.mkdir()
                     if args.probe or args.physics_only:
-                        quality = execute(robot, cube, grip, sensors, operator, plan, action, stored["phase"],
+                        quality = execute(robot, cube, grip, sensors, operator, plan, action, phase,
                                           stored["initial"], reset, output, row["episode"] if args.probe else None,
                                           physics_only=args.physics_only)
                         recorded_video = False
                     else:
                         preflight = output / "preflight"
                         preflight.mkdir()
-                        quality = execute(robot, cube, grip, sensors, operator, plan, action, stored["phase"],
+                        quality = execute(robot, cube, grip, sensors, operator, plan, action, phase,
                                           stored["initial"], reset, preflight, None, physics_only=True)
                         write_json(preflight / "quality.json", quality)
                         recorded_video = quality["success"]
                         if recorded_video:
-                            quality = execute(robot, cube, grip, sensors, operator, plan, action, stored["phase"],
+                            quality = execute(robot, cube, grip, sensors, operator, plan, action, phase,
                                               stored["initial"], reset, output, None)
                     record = {**row, **quality, "attempt": attempt, "source": output.name,
                               "recorded_video": recorded_video, "start_xyz_m": reset[:3].tolist(),
@@ -280,6 +342,7 @@ def main():
                   flush=True)
     manifest = {**plan, "episodes": records, "requested": count, "physics_fps": PHYSICS_FPS, "probe": args.probe,
                 "physics_only": args.physics_only,
+                "hand_profile": None if args.physics_only else HAND_PROFILE,
                 "evidence_kind": "isaac_sim_physx_scripted" if args.physics_only else "isaac_sim_physx_scripted_with_rtx"}
     write_json(args.out / "recording.json", manifest)
 

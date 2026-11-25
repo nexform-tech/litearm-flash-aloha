@@ -27,9 +27,30 @@ checkouts provide the MJCF, meshes, and Python constants. The reference module
 provides camera geometry and the feature names. Reading the two Python
 constant modules executes their top-level code. [Input provenance](provenance.md)
 
+Both collectors record state, action and camera frames at 30 Hz. MuJoCo steps
+physics at 1,200 Hz and Isaac Sim at 120 Hz. The upstream single-arm task sets
+its robot sample and action rate to 100 Hz and defines the camera mode
+separately. [Upstream task configuration](../upstream/flash-aloha/src/config/tasks/single_arm.yaml)
+
+The quintic trajectory starts with the tool at 0.480 m and returns to an
+elevated pose at 0.465 m after release. The two targets differ by 35 mm and
+about 8.5 degrees. The default `table_high` camera is at world Z = 0.98 m
+with a 43-degree vertical field of view. The trajectory carries velocity through
+compatible waypoints and uses nominal 0.10-second dwells around grasping.
+The last 0.10 seconds capture the simulator settling at the elevated finish.
+Its per-axis limits are 2.05 rad/s and 8.0 rad/s² for the arm, and 3.40 rad/s
+and 17.0 rad/s² for the commanded jaw opening.
+
+Use the trace's `state` and `tool_pose` to measure simulated motion. Each
+`tool_pose` row contains the gripper base position in metres and its world
+quaternion in WXYZ order. The five-finger skin uses the opening written into
+`observation.state` for the same camera frame. The view hides the overlapping
+orange end-effector reference mesh and the TCP marker.
+
 ## 2. Collect a MuJoCo pilot
 
-Start with one episode per split. Headless rendering defaults to EGL.
+Both collectors default to one episode per split for exploration. MuJoCo
+headless rendering defaults to EGL.
 
 ```bash
 python scripts/collect_flash_aloha_sim.py collect --train 1 --test 1 --seed 1123 \
@@ -44,6 +65,12 @@ state and action traces under `traces/`, and evidence in `attempts.jsonl`,
 `collection.json`, and `dataset_validation.json`. Use the `probe` mode with a
 fresh output path to compare simulated camera viewpoints and projected masks.
 Its `--mask-model` defaults to `MODEL` in the selected `SIM_ROOT`.
+
+To repeat a previous run, pass its `collection.json` as `--start-manifest`
+to `collect` or `plan`. Set `--train` and `--test` to the desired counts.
+The collector tries the archived cube position and yaw first. Further position
+attempts stay in the same spatial cell and split. Use a fresh `--out` for the
+new recording.
 
 ## 3. Record and export an Isaac Sim pilot
 
@@ -67,10 +94,15 @@ Use `--probe --limit 1` on a separate capture path for camera images, or
 `--physics-only --limit 1` for contact and pose checks. To assemble accepted
 recordings across separate runs, use `isaac-recover` with the original
 `--plans` and one `--capture` per raw run, then export from the recovered
-directory. If a cube fails to lift, inspect `attempts.jsonl`. To evaluate a new
-set of offsets, regenerate plans with the same seed and split sizes and pass
-`--isaac-grasp-height-offset-mm 6 10 4 12`. Record only the missing episode IDs,
-keeping their original grid cells and referenced NPZ files.
+directory. Inspect `attempts.jsonl` for measured opening, jaw contact forces,
+and failures. Isaac requires both jaws to contact the cube before lifting
+and both to open and lose contact before retreating. Each check must hold for
+three frames. The raised trajectory allows up to 0.20 seconds of extra waiting
+after the nominal phase.
+The grasp height candidates default to `8 10 6 12 4 14` mm above the original IK
+target. The release target is 10 mm higher to let the jaws open above the plate.
+Adjust these with `--isaac-grasp-height-offset-mm` and
+`--isaac-release-height-mm` when evaluating a new scene.
 
 ## 4. Reproduce the paired mask evaluation
 

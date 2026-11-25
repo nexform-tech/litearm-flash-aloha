@@ -24,9 +24,25 @@ RUN=$(mktemp -d "$PWD/data/flash_sim.XXXXXXXX")
 模型及 Python 常量。参考模块提供相机参数和特征名。读取两个 Python 常量模块时会执行
 它们的顶层代码。 [输入来源](provenance.zh-CN.md)
 
+两套采集器均以 30 Hz 记录状态、动作和相机帧。MuJoCo 的物理步频为 1,200 Hz，
+Isaac Sim 为 120 Hz。Flash ALOHA 上游单臂示例的机器人采样和动作频率为 100 Hz，
+相机模式单独配置。 [上游任务配置](../upstream/flash-aloha/src/config/tasks/single_arm.yaml)
+
+五次轨迹从 0.480 米高的末端姿态出发，释放后抬升到 0.465 米收尾。起止目标相差
+35 毫米，方向相差约 8.5°。默认俯视机位 `table_high` 的世界坐标 Z 为 0.98 米，
+垂直视场为 43°。动作方向兼容的路点连续通过，抓取前停稳和夹住后保持的名义时长
+各为 0.10 秒，末尾再记录 0.10 秒的高位减速收尾。机械臂每轴的指令上限为
+2.05 rad/s 和 8.0 rad/s²，夹爪开度
+指令的上限为 3.40 rad/s 和 17.0 rad/s²。
+
+用轨迹中的 `state` 和 `tool_pose` 衡量仿真实测运动。`tool_pose` 每行记录夹爪
+基座的世界坐标位置和四元数，位置单位为米，四元数顺序为 WXYZ。五指网格使用写入
+同帧 `observation.state` 的实测开度驱动弯曲。录制画面隐藏与夹爪重叠的橙色末端
+参考网格及 TCP 标记。
+
 ## 2. 运行 MuJoCo 试采
 
-从每组各一个回合开始。无界面渲染默认使用 EGL。
+探索时两套采集器默认在每组各录制一个回合。MuJoCo 的无界面渲染默认使用 EGL。
 
 ```bash
 python scripts/collect_flash_aloha_sim.py collect --train 1 --test 1 --seed 1123 \
@@ -39,6 +55,10 @@ python scripts/verify_flash_aloha_data.py verify --run "$RUN/mujoco"
 `lerobot_v3/`，原始状态和动作轨迹位于 `traces/`，证据记录在 `attempts.jsonl`、
 `collection.json` 和 `dataset_validation.json`。指定新的输出路径使用 `probe` 模式，
 比较仿真机位和投影遮罩。其 `--mask-model` 默认使用所选 `SIM_ROOT` 中的 `MODEL`。
+
+重采时可将上一轮的 `collection.json` 作为 `--start-manifest` 传给 `collect` 或
+`plan`，并用 `--train` 和 `--test` 指定回合数量。采集器先尝试归档中的方块位置和
+偏航角，再在原空间网格和分组内尝试其他位置。通过新的 `--out` 目录保存本次录制。
 
 ## 3. 录制并导出 Isaac Sim 试采
 
@@ -59,10 +79,12 @@ python scripts/verify_flash_aloha_data.py verify --run "$RUN/isaac_v3"
 
 另选路径使用 `--probe --limit 1` 采集相机画面，或使用 `--physics-only --limit 1`
 检查接触和位姿。需要合并多次通过验收的录制时，给 `isaac-recover` 传入原始
-`--plans`，并为每次原始运行传入一个 `--capture`，再从恢复目录导出。方块未能
-抬升时，查看 `attempts.jsonl`。测试一组新偏移时，用相同的种子和分组大小重新规划，
-并传入 `--isaac-grasp-height-offset-mm 6 10 4 12`。仅录制缺失的回合，保留其
-原网格位置和引用的 NPZ 文件。
+`--plans`，并为每次原始运行传入一个 `--capture`，再从恢复目录导出。
+`attempts.jsonl` 记录实测开度、夹指接触力和失败原因。Isaac 在两侧夹指接触方块后
+才抬升，两侧都张开并脱离方块后才撤离。两项条件都要求连续满足三帧，新版在名义阶段
+结束后最多额外等待 0.20 秒。抓取高度默认在原 IK 目标上增加 `8 10 6 12 4 14` mm 作为候选。
+释放目标默认提高 10 mm，为夹爪在盘面上方张开留出空间。更换场景时可用
+`--isaac-grasp-height-offset-mm` 和 `--isaac-release-height-mm` 调整。
 
 ## 4. 复现配对遮罩评估
 

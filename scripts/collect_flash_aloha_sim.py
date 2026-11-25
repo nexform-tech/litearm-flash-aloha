@@ -21,6 +21,10 @@ import mujoco
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from occlusion_masking.simulation_hand import HAND_PROFILE, SKIN_RGB, WRIST_ANCHOR, hand_faces, hand_surface
+from occlusion_masking.simulation_trajectory import TRAJECTORY_PROFILE, sample_trajectory
+
 SIM_PROJECT = ROOT.parent / "litearm-vla-sim"
 REFERENCE_CONTRACT = ROOT.parent / "lerobot_robot_litearm/src/lerobot_robot_litearm/_hardware/contract.py"
 SUBSTEPS = 40
@@ -29,8 +33,15 @@ TASK = "Pick up the small red cube and place it on the green plate."
 X_BOUNDS = (0.235, 0.365)
 Y_BOUNDS = (-0.090, 0.047)
 NX, NY = 10, 8
+REFERENCE_GROUP = 4
 OPERATOR_GROUP = 5
+HAND_MESH = "operator_hand_skin"
+HAND_YAW_QUAT = np.array([0.0, 0.0, 0.0, 1.0])
 SHOULDER = np.array([-0.175, -0.12, 0.53])
+TOOL_TARGETS = {
+    "start": {"position_m": (0.308, 0.112, 0.480), "pitch_deg": -21.0, "yaw_deg": 0.0},
+    "finish": {"position_m": (0.293, 0.140, 0.465), "pitch_deg": -18.0, "yaw_deg": 8.0},
+}
 CAMERAS = {
     # position, look-at point, vertical FOV in degrees, up vector
     "legacy_overhead": ((0.31, 0.0, 1.10), (0.31, -0.04, 0.16), 45.0, (0, 1, 0)),
@@ -38,9 +49,8 @@ CAMERAS = {
     "table_front": ((0.54, 0.04, 0.66), (0.33, 0.035, 0.145), 42.0, (-1, 0, 0)),
     "table_tight": ((0.44, 0.04, 0.59), (0.325, 0.035, 0.145), 38.0, (-1, 0, 0)),
     "table_steep": ((0.515, 0.035, 0.69), (0.36, 0.038, 0.145), 37.0, (-1, 0, 0)),
+    "table_high": ((0.50, 0.053, 0.98), (0.232, 0.055, 0.20), 43.0, (-1, 0, 0)),
 }
-PHASES = ("hover", "descend", "settle", "close", "hold", "lift", "carry", "lower", "open", "retreat", "home")
-PROBE_FRAMES = {"start": 0, "approach": 52, "grasp": 97, "carry": 178, "place": 240, "end": 305}
 
 
 @dataclass(frozen=True)
@@ -93,23 +103,36 @@ def build_scene(contract: CollectionContract) -> mujoco.MjModel:
     from litearm_vla_sim.scene import SceneParams, _lookat_quat, build_spec
 
     spec = build_spec(SceneParams())
+    # The orange end-effector reference mesh overlaps the mounted gripper.
+    # Keep the reference geometry and TCP in the model for FK and physics.
+    if (reference := spec.geom("ee_vis")) is not None:
+        reference.group = REFERENCE_GROUP
+    spec.site("tcp").group = REFERENCE_GROUP
     spec.geom("object_geom").size = [CUBE_HALF] * 3
     spec.geom("object_geom").rgba = [0.90, 0.028, 0.020, 1.0]
     for name, (position, target, fovy, up) in CAMERAS.items():
         spec.worldbody.add_camera(name=name, pos=position, quat=_lookat_quat(position, target, up), fovy=fovy)
+    skin = spec.add_material(name="operator_skin", rgba=[*SKIN_RGB, 1.0], specular=0.12, shininess=0.18)
     parts = [
         ("torso", (-0.30, -0.15, 0.41), "capsule", [0.095, 0.17], [0.15, 0.22, 0.32], False),
         ("head", (-0.31, -0.14, 0.685), "sphere", [0.077], [0.66, 0.43, 0.30], False),
         ("upper", SHOULDER, "capsule", [0.042, 0.165], [0.15, 0.22, 0.32], True),
-        ("forearm", SHOULDER, "capsule", [0.030, 0.15], [0.70, 0.48, 0.35], True),
-        ("hand", SHOULDER, "ellipsoid", [0.047, 0.030, 0.023], [0.70, 0.48, 0.35], True),
+        ("forearm", SHOULDER, "capsule", [0.027, 0.15], SKIN_RGB, True),
     ]
-    shapes = {"capsule": mujoco.mjtGeom.mjGEOM_CAPSULE, "sphere": mujoco.mjtGeom.mjGEOM_SPHERE,
-              "ellipsoid": mujoco.mjtGeom.mjGEOM_ELLIPSOID}
+    shapes = {"capsule": mujoco.mjtGeom.mjGEOM_CAPSULE, "sphere": mujoco.mjtGeom.mjGEOM_SPHERE}
     for name, position, shape, size, color, mocap in parts:
         body = spec.worldbody.add_body(name=f"operator_{name}", pos=position, mocap=mocap)
-        body.add_geom(name=f"operator_{name}_geom", type=shapes[shape], size=size, rgba=[*color, 1.0],
-                      group=OPERATOR_GROUP, contype=0, conaffinity=0)
+        geom = body.add_geom(name=f"operator_{name}_geom", type=shapes[shape], size=size, rgba=[*color, 1.0],
+                             group=OPERATOR_GROUP, contype=0, conaffinity=0)
+        if name == "forearm":
+            geom.material = skin.name
+    points, normals = hand_surface(1.0)
+    faces = hand_faces().ravel().tolist()
+    spec.add_mesh(name=HAND_MESH, uservert=points.ravel().tolist(), usernormal=normals.ravel().tolist(),
+                  userface=faces, userfacenormal=faces)
+    hand = spec.worldbody.add_body(name="operator_hand", pos=SHOULDER, mocap=True)
+    hand.add_geom(name="operator_hand_geom", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=HAND_MESH,
+                  material=skin.name, group=OPERATOR_GROUP, contype=0, conaffinity=0)
     model = spec.compile()
     model.opt.timestep = 1.0 / (contract.fps * SUBSTEPS)
     model.vis.global_.offwidth = max(contract.width, model.vis.global_.offwidth)
@@ -119,14 +142,49 @@ def build_scene(contract: CollectionContract) -> mujoco.MjModel:
     return model
 
 
+def start_and_finish_joints(model: mujoco.MjModel) -> tuple[np.ndarray, np.ndarray]:
+    from litearm_mujoco.kinematics import Kinematics
+    from litearm_vla_sim.episode import PlanningError, R_TOP
+    from litearm_vla_sim.scene import HOME_Q
+
+    kinematics = Kinematics(model, mujoco.MjData(model), ee_site_name="tcp", n_joints=7)
+    seed = HOME_Q
+    poses = []
+    for name, target in TOOL_TARGETS.items():
+        pitch, yaw = np.deg2rad([target["pitch_deg"], target["yaw_deg"]])
+        cp, sp = np.cos(pitch), np.sin(pitch)
+        cy, sy = np.cos(yaw), np.sin(yaw)
+        tilt = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+        turn = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])
+        joints, solved = kinematics.ik(target["position_m"], turn @ tilt @ R_TOP, seed,
+                                      max_iter=280, tol_pos=0.0002, tol_rot=0.0003, damping=0.09)
+        if not solved:
+            raise PlanningError(f"IK failed for the raised {name} pose")
+        seed = np.asarray(joints)
+        poses.append(seed)
+    return poses[0], poses[1]
+
+
+def task_waypoints(model, scene, finish):
+    """Use the upstream contact waypoints and lift to the elevated finish after release."""
+    from litearm_vla_sim.episode import plan_waypoints
+
+    waypoints = plan_waypoints(model, scene)
+    duration, _, opening = waypoints[-2]
+    return [*waypoints[:-2], (duration, finish, opening)]
+
+
 def rollout(model: mujoco.MjModel, x: float, y: float, yaw_deg: float,
             contract: CollectionContract) -> tuple[dict, dict]:
+    """Simulate the actual grasp before rendering any training images."""
     from litearm_vla_sim.backend import SimBackend
-    from litearm_vla_sim.episode import min_jerk, plan_waypoints
     from litearm_vla_sim.scene import OBJECT_HALF, PLATE_HALF, PLATE_THICKNESS, TABLE_TOP_Z, SceneParams
 
-    """Simulate the actual grasp before rendering any training images."""
     sim = SimBackend(model=model)
+    start, finish = start_and_finish_joints(model)
+    sim.data.qpos[:7] = start
+    sim.command(start, 1.0)
+    tool = sim.data.body("grip_base_link")
     object_addr = int(model.joint("object_free").qposadr[0])
     xyz = (x, y, TABLE_TOP_Z + CUBE_HALF)
     yaw = np.deg2rad(yaw_deg)
@@ -138,28 +196,23 @@ def rollout(model: mujoco.MjModel, x: float, y: float, yaw_deg: float,
     plate = np.asarray(scene.plate_pos)
     # The reused planner adds the old object's half-height to its placing pose.
     planned_plate = (*plate[:2], float(plate[2] + CUBE_HALF - OBJECT_HALF))
-    waypoints = plan_waypoints(model, replace(scene, plate_pos=planned_plate))
+    waypoints = task_waypoints(model, replace(scene, plate_pos=planned_plate), finish)
     q0, g0, *_ = sim.read()
-    qpos, states, actions, phases = [], [], [], []
-    for phase, (duration, q_goal, grip_goal) in zip(PHASES, waypoints, strict=True):
-        steps = round(duration * contract.fps)
-        for step in range(steps):
-            q, grip, *_ = sim.read()
-            qpos.append(sim.data.qpos.copy())
-            states.append([*q, grip * contract.gripper_span_rad])
-            blend = min_jerk((step + 1) / steps)
-            action = q0 + (q_goal - q0) * blend
-            openness = float(g0 + (grip_goal - g0) * blend)
-            actions.append([*action, openness * contract.gripper_span_rad])
-            phases.append(phase)
-            sim.command(action, openness)
-            for _ in range(SUBSTEPS):
-                sim._step_once()
-        q0, g0 = q_goal, grip_goal
+    actions, phases = sample_trajectory(q0, g0, waypoints, contract.fps, contract.gripper_span_rad)
+    qpos, states, tool_poses = [], [], []
+    for action in actions:
+        q, grip, *_ = sim.read()
+        qpos.append(sim.data.qpos.copy())
+        states.append([*q, grip * contract.gripper_span_rad])
+        mujoco.mj_kinematics(model, sim.data)
+        tool_poses.append(np.r_[tool.xpos, tool.xquat])
+        sim.command(action[:7], action[7] / contract.gripper_span_rad)
+        for _ in range(SUBSTEPS):
+            sim._step_once()
     poses = np.asarray(qpos)
     obj = poses[:, object_addr:object_addr + 3]
     end = sim.object_position()
-    before_grasp = obj[np.asarray(phases) == "settle"]
+    before_grasp = obj[phases == "settle"]
     pre_grasp = float(np.linalg.norm(before_grasp - obj[0], axis=1).max())
     lift = float(obj[:, 2].max() - obj[0, 2])
     drift = float(np.linalg.norm(obj[-15:] - end, axis=1).max())
@@ -174,7 +227,7 @@ def rollout(model: mujoco.MjModel, x: float, y: float, yaw_deg: float,
                "lift_m": lift, "final_drift_m": drift, "place_xy_error_m": xy_error,
                "place_z_error_m": z_error, "final_xyz_m": end.tolist(), "frames": len(poses)}
     return {"qpos": poses, "state": np.asarray(states, dtype=np.float32),
-            "action": np.asarray(actions, dtype=np.float32), "phase": np.asarray(phases)}, quality
+            "action": actions.astype(np.float32), "phase": phases, "tool_pose": np.asarray(tool_poses)}, quality
 
 
 class Replay:
@@ -183,12 +236,29 @@ class Replay:
         self.data = mujoco.MjData(model)
         self.option = mujoco.MjvOption()
         self.option.geomgroup[3] = 0  # collision proxies
+        self.option.geomgroup[REFERENCE_GROUP] = 0
+        self.option.sitegroup[REFERENCE_GROUP] = 0
+        self.hand_id = int(model.body("operator_hand").mocapid[0])
+        self.mesh_id = model.mesh(HAND_MESH).id
+        self.mesh_origin = model.mesh_pos[self.mesh_id]
+        self.mesh_rotation = np.empty(9)
+        mujoco.mju_quat2Mat(self.mesh_rotation, model.mesh_quat[self.mesh_id])
+        self.mesh_rotation = self.mesh_rotation.reshape(3, 3)
+        self.hand_opening = 1.0
+        self.opening = 1.0
 
-    def set_pose(self, pose: np.ndarray) -> None:
+    def set_pose(self, pose: np.ndarray, opening: float) -> None:
         self.data.qpos[:] = pose
         mujoco.mj_kinematics(self.model, self.data)
-        hand = self.data.body("Link6").xpos + [-0.048, -0.02, 0.040]
-        span = hand - SHOULDER
+        grip = self.data.body("grip_base_link")
+        self.data.mocap_pos[self.hand_id] = grip.xpos
+        hand_quat = self.data.mocap_quat[self.hand_id]
+        mujoco.mju_mulQuat(hand_quat, grip.xquat, HAND_YAW_QUAT)
+        wrist_offset = np.empty(3)
+        mujoco.mju_rotVecQuat(wrist_offset, WRIST_ANCHOR, hand_quat)
+        wrist = grip.xpos + wrist_offset
+        self.opening = opening
+        span = wrist - SHOULDER
         length = np.linalg.norm(span)
         direction = span / length
         lateral = np.array([0.0, -1.0, -0.2])
@@ -196,17 +266,33 @@ class Replay:
         lateral /= np.linalg.norm(lateral)
         t = min(length, (0.33**2 - 0.30**2 + length**2) / (2 * length))
         elbow = SHOULDER + t * direction + np.sqrt(max(0.0, 0.33**2 - t**2)) * lateral
-        for name, start, stop in (("upper", SHOULDER, elbow), ("forearm", elbow, hand)):
+        for name, start, stop in (("upper", SHOULDER, elbow), ("forearm", elbow, wrist)):
             mocap = int(self.model.body(f"operator_{name}").mocapid[0])
             delta = stop - start
             self.data.mocap_pos[mocap] = (start + stop) / 2
             mujoco.mju_quatZ2Vec(self.data.mocap_quat[mocap], delta / np.linalg.norm(delta))
-        hand_id = int(self.model.body("operator_hand").mocapid[0])
-        self.data.mocap_pos[hand_id] = hand
         mujoco.mj_forward(self.model, self.data)
+
+    def _pose_hand(self) -> None:
+        if self.opening == self.hand_opening:
+            return
+        points, normals = hand_surface(self.opening)
+        model, index = self.model, self.mesh_id
+        vertex_start = model.mesh_vertadr[index]
+        normal_start = model.mesh_normaladr[index]
+        # MuJoCo compiles each mesh into its own centered, rotated frame.
+        model.mesh_vert[vertex_start:vertex_start + len(points)] = (points - self.mesh_origin) @ self.mesh_rotation
+        model.mesh_normal[normal_start:normal_start + len(normals)] = normals @ self.mesh_rotation
+        # The pinned classic renderer owns the OpenGL and MuJoCo contexts.
+        if self.renderer._gl_context is not None:
+            self.renderer._gl_context.make_current()
+        mujoco.mjr_uploadMesh(model, self.renderer._mjr_context, index)
+        self.hand_opening = self.opening
 
     def image(self, camera: str, operator: bool, segmentation: bool = False) -> np.ndarray:
         self.option.geomgroup[OPERATOR_GROUP] = operator
+        if operator:
+            self._pose_hand()
         if segmentation:
             self.renderer.enable_segmentation_rendering()
         try:
@@ -277,8 +363,12 @@ def probe(replay: Replay, run: Path, selected_camera: str,
         trace, quality = rollout(model, x, y, 0.0, contract)
         if not quality["success"]:
             raise RuntimeError(f"pilot grasp failed at {x}, {y}: {quality}")
-        for phase, index in PROBE_FRAMES.items():
-            replay.set_pose(trace["qpos"][index])
+        probe_frames = {"start": 0, "end": len(trace["phase"]) - 1}
+        for tag, phase in (("approach", "descend"), ("grasp", "close"), ("carry", "carry"), ("place", "open")):
+            indices = np.flatnonzero(trace["phase"] == phase)
+            probe_frames[tag] = int(indices[len(indices) // 2])
+        for phase, index in probe_frames.items():
+            replay.set_pose(trace["qpos"][index], float(trace["state"][index, 7]) / contract.gripper_span_rad)
             q = trace["state"][index, :7]
             fk = maskers["end_effector"].arm.pose(q, "wrist")[:3, 3]
             fk_errors.append(float(np.linalg.norm(fk - replay.data.body("Link6").xpos)))
@@ -354,55 +444,77 @@ def sample_position(rng, cell: tuple[int, int]) -> tuple[float, float, float]:
     return float(x), float(y), float(rng.uniform(-15.0, 15.0))
 
 
+def archive_starts(args) -> dict[str, list[dict]]:
+    if args.start_manifest is None:
+        return {}
+    rows = json.loads(args.start_manifest.read_text())["episodes"]
+    cells = split_cells()
+    starts = {}
+    for split in cells:
+        count = getattr(args, split)
+        selected = [row for row in rows if row["split"] == split][:count]
+        if len(selected) != count or any(not row["success"] or tuple(row["cell"]) not in cells[split]
+                                          for row in selected):
+            raise ValueError(f"{args.start_manifest} needs {count} accepted {split} starts in their original cells")
+        starts[split] = selected
+    return starts
+
+
 def plan_for_isaac(model: mujoco.MjModel, run: Path, args, contract: CollectionContract) -> None:
     """Export IK targets and candidate resets. Isaac owns contacts and observations."""
-    from litearm_vla_sim.episode import PlanningError, min_jerk, plan_waypoints
-    from litearm_vla_sim.scene import HOME_Q, OBJECT_HALF, TABLE_TOP_Z, SceneParams
+    from litearm_vla_sim.episode import PlanningError
+    from litearm_vla_sim.scene import OBJECT_HALF, TABLE_TOP_Z, SceneParams
 
+    start, finish = start_and_finish_joints(model)
     rng = np.random.default_rng(args.seed)
     cells = split_cells()
+    starts = archive_starts(args)
     records = []
     height_offsets = np.asarray(args.isaac_grasp_height_offset_mm, dtype=float) / 1000.0
-    durations = (0.85, 0.55, 0.40, 0.70, 0.30, 0.85, 1.00, 0.55, 0.50, 0.50, 0.90)
     for split, count in (("train", args.train), ("test", args.test)):
         ordered = [cells[split][index] for index in rng.permutation(len(cells[split]))]
         for i in range(count):
             episode = len(records)
-            cell = ordered[i % len(ordered)]
-            trial_actions, trial_poses, trial_offsets = [], [], []
-            for trial in range(8):
-                x, y, yaw = sample_position(rng, cell)
-                offset = height_offsets[trial % len(height_offsets)]
+            archived = starts[split][i] if starts else None
+            cell = tuple(archived["cell"]) if archived else ordered[i % len(ordered)]
+            trial_actions, trial_phases, trial_poses, trial_offsets = [], [], [], []
+            if archived:
+                x, y, _ = archived["start_xyz_m"]
+                candidates = [(x, y, archived["yaw_deg"], offset) for offset in height_offsets]
+                candidates += [(*sample_position(rng, cell), offset) for offset in height_offsets]
+            else:
+                candidates = [(*sample_position(rng, cell), height_offsets[trial % len(height_offsets)])
+                              for trial in range(8)]
+            for x, y, yaw, offset in candidates:
                 scene = SceneParams(object_pos=(x, y, TABLE_TOP_Z + CUBE_HALF + offset))
                 plate = scene.plate_pos
                 try:
-                    waypoints = plan_waypoints(model, replace(
-                        scene, plate_pos=(*plate[:2], plate[2] + CUBE_HALF - OBJECT_HALF),
-                    ))
+                    waypoints = task_waypoints(model, replace(
+                        scene, plate_pos=(*plate[:2], plate[2] + CUBE_HALF - OBJECT_HALF
+                                          + args.isaac_release_height_mm / 1000.0),
+                    ), finish)
                 except PlanningError:
                     continue
-                initial_q, initial_g = HOME_Q, 1.0
-                actions, phases = [], []
-                for phase, duration, (_, q, grip) in zip(PHASES, durations, waypoints, strict=True):
-                    steps = round(duration * contract.fps)
-                    for step in range(steps):
-                        blend = min_jerk((step + 1) / steps)
-                        target = initial_q + blend * (q - initial_q)
-                        opening = initial_g + blend * (grip - initial_g)
-                        actions.append([*target, opening * contract.gripper_span_rad])
-                        phases.append(phase)
-                    initial_q, initial_g = q, grip
+                actions, phases = sample_trajectory(start, 1.0, waypoints, contract.fps,
+                                                    contract.gripper_span_rad)
                 trial_actions.append(actions)
+                trial_phases.append(phases)
                 trial_poses.append([x, y, TABLE_TOP_Z + CUBE_HALF, yaw])
                 trial_offsets.append(offset)
             if not trial_actions:
                 raise RuntimeError(f"no IK solution in {split} cell {cell}")
             name = f"episode_{episode:04d}.npz"
-            np.savez_compressed(run / name, initial=HOME_Q, actions=trial_actions, phase=phases,
+            frame_offsets = np.r_[0, np.cumsum([len(trial) for trial in trial_actions])]
+            np.savez_compressed(run / name, initial=start, actions=np.concatenate(trial_actions),
+                                phase=np.concatenate(trial_phases), frame_offsets=frame_offsets,
                                 resets=trial_poses, grasp_offsets_m=trial_offsets)
             records.append({"episode": episode, "split": split, "cell": list(cell), "npz": name})
     write_json(run / "plans.json", {
         "control_source": "scripted_ik_absolute_joint_targets", "seed": args.seed,
+        "trajectory_profile": TRAJECTORY_PROFILE, "release_height_delta_m": args.isaac_release_height_mm / 1000.0,
+        "tool_targets": TOOL_TARGETS,
+        "max_gate_extra_wait_s": 0.20,
+        "start_manifest": str(args.start_manifest) if args.start_manifest else None,
         "fps": contract.fps, "frame_size_wh": [contract.width, contract.height], "cube_side_m": 2 * CUBE_HALF,
         "gripper_span_rad": contract.gripper_span_rad, "task": TASK, "state_names": list(contract.state_names),
         "camera": args.camera, "camera_spec": CAMERAS[args.camera],
@@ -435,6 +547,7 @@ def collect(replay: Replay, run: Path, args, contract: CollectionContract) -> No
                                    vcodec="h264", streaming_encoding=True, encoder_threads=2)
     rng = np.random.default_rng(args.seed)
     cells = split_cells()
+    starts = archive_starts(args)
     records = []
     start = time.monotonic()
     try:
@@ -442,9 +555,14 @@ def collect(replay: Replay, run: Path, args, contract: CollectionContract) -> No
             for episode in range(total):
                 split = "train" if episode < training else "test"
                 local_index = episode if split == "train" else episode - training
-                cell = cells[split][local_index % len(cells[split])]
+                archived = starts[split][local_index] if starts else None
+                cell = tuple(archived["cell"]) if archived else cells[split][local_index % len(cells[split])]
                 for attempt in range(1, 9):
-                    x, y, yaw = sample_position(rng, cell)
+                    if archived and attempt == 1:
+                        x, y, _ = archived["start_xyz_m"]
+                        yaw = archived["yaw_deg"]
+                    else:
+                        x, y, yaw = sample_position(rng, cell)
                     spec = {"episode": episode, "attempt": attempt, "split": split, "cell": list(cell),
                             "start_xyz_m": [x, y, TABLE_TOP_Z + CUBE_HALF], "yaw_deg": yaw}
                     try:
@@ -457,7 +575,7 @@ def collect(replay: Replay, run: Path, args, contract: CollectionContract) -> No
                 else:
                     raise RuntimeError(f"no valid sample in {split} cell {cell} after 8 attempts")
                 for row, qpos in enumerate(trace["qpos"]):
-                    replay.set_pose(qpos)
+                    replay.set_pose(qpos, float(trace["state"][row, 7]) / contract.gripper_span_rad)
                     images = {key: replay.image(camera, args.operator == "rear") for key, camera in cameras.items()}
                     writer.add_frame({**images, "observation.state": trace["state"][row],
                                       "action": trace["action"][row], "task": TASK})
@@ -479,6 +597,10 @@ def collect(replay: Replay, run: Path, args, contract: CollectionContract) -> No
                "state_units": ["rad"] * 8, "action_units": ["rad_absolute"] * 7 + ["opening_rad"],
                "reference_contract": str(contract.reference_contract),
                "control_source": "scripted_ik_absolute_joint_targets",
+               "trajectory_profile": TRAJECTORY_PROFILE,
+               "tool_targets": TOOL_TARGETS,
+               "hand_profile": HAND_PROFILE if args.operator == "rear" else None,
+               "start_manifest": str(args.start_manifest) if args.start_manifest else None,
                "gripper": {"closed_rad": 0.0, "sim_full_open_rad": contract.gripper_span_rad, "source": str(contract.gripper_constants)},
                "bounds_m": {"x": X_BOUNDS, "y": Y_BOUNDS}, "grid_xy": [NX, NY], "splits": splits,
                "success_check": "plate contact, lift >=25 mm, pregrasp displacement <2 mm, final drift <3 mm and pose within plate",
@@ -492,14 +614,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("probe", "collect", "plan"))
     parser.add_argument("--out", required=True, type=Path, help="fresh output directory")
-    parser.add_argument("--camera", choices=CAMERAS, default="table_steep")
+    parser.add_argument("--camera", choices=CAMERAS, default="table_high")
     parser.add_argument("--operator", choices=("rear", "none"), default="rear")
-    parser.add_argument("--train", type=int, default=192)
-    parser.add_argument("--test", type=int, default=48)
+    parser.add_argument("--train", type=int, default=1)
+    parser.add_argument("--test", type=int, default=1)
     parser.add_argument("--seed", type=int, default=1123)
     parser.add_argument("--repo-id", default="local/litearm_flash_small_red_cube")
-    parser.add_argument("--isaac-grasp-height-offset-mm", type=float, nargs="+", default=(0, -3, -1.5, -4.5),
+    parser.add_argument("--start-manifest", type=Path, help="use accepted archive starts in their original split cells")
+    parser.add_argument("--isaac-grasp-height-offset-mm", type=float, nargs="+", default=(8, 10, 6, 12, 4, 14),
                         help="cycle grasp-pad height offsets when generating Isaac IK plans")
+    parser.add_argument("--isaac-release-height-mm", type=float, default=10,
+                        help="lift the Isaac release pose above the original collision-prone height")
     parser.add_argument("--sim-root", type=Path, default=SIM_PROJECT, help="litearm-vla-sim source tree")
     parser.add_argument("--arm-root", type=Path, default=ROOT.parent / "mujoco_sim_system",
                         help="litearm-mujoco source tree")
@@ -513,6 +638,10 @@ def main() -> None:
         parser.error("both spatial splits must contain at least one episode")
     if not np.isfinite(args.isaac_grasp_height_offset_mm).all():
         parser.error("Isaac grasp height offsets must be finite")
+    if not np.isfinite(args.isaac_release_height_mm) or args.isaac_release_height_mm < 0:
+        parser.error("Isaac release height offset must be finite and nonnegative")
+    if args.start_manifest is not None:
+        args.start_manifest = args.start_manifest.expanduser().resolve()
     sim = args.sim_root.expanduser().resolve()
     arm = args.arm_root.expanduser().resolve() / "src"
     gripper = args.gripper_root.expanduser().resolve() / "src/litegrip_mujoco"
@@ -528,7 +657,7 @@ def main() -> None:
         if not path.is_file():
             parser.error(f"required simulation input does not exist: {path}")
 
-    sys.path[:0] = [str(ROOT / "src"), str(sim / "src"), str(arm)]
+    sys.path[:0] = [str(sim / "src"), str(arm)]
     os.environ["LITEARM_SIM_MODEL"] = str(arm_model)
     os.environ["LITEGRIP_SIM_MODEL"] = str(grip_model)
     contract = CollectionContract.from_sources(reference_contract, grip_constants)

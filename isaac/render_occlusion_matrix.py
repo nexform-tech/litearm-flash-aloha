@@ -10,7 +10,7 @@ from time import perf_counter
 from build_dataset import (
     BASE, GRIP, GRIP_CLOSED, OBJECT, ROBOT, ROOT, SIM_ROOT, USD, WRIST, CameraSensor,
     RtxCamera, add_external_camera, app, app_utils, camera_intrinsics, label,
-    local_look_at, prims, rep, stage_utils, usd_world,
+    hide_tcp_guides, local_look_at, prims, rep, stage_utils, usd_world,
 )
 import numpy as np
 from operator_proxy import OperatorProxy, _box, _cylinder, _set_pose, bind, make_material
@@ -282,8 +282,9 @@ def render_case(stage, cfg, case, shape, out, sensors, paths, workspace, operato
         app_utils.pause(commit=True)
         pos, quat = rigid.get_world_poses()
         pos, quat = pos.numpy()[0], quat.numpy()[0]
-        distance = operator.set_gripper_pose(pos, quat)
         actual = art.get_dof_positions().numpy()[0]
+        opening = float(np.clip(1 - actual[7:9].mean() / GRIP_CLOSED, 0.0, 1.0))
+        distance = operator.set_gripper_pose(pos, quat, opening)
         folder = out / f'frame_{index:04d}'
         folder.mkdir()
         record = {'frame': index, 'phase': picked.get(index), 'repair_window': index in repair_frames,
@@ -356,6 +357,7 @@ def main():
     if not ok:
         raise RuntimeError(f'Cannot open {usd}')
     stage.SetEditTarget(stage.GetSessionLayer())
+    hide_tcp_guides(stage)
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(10000)
     app_utils.play(commit=True)
