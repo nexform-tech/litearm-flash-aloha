@@ -164,7 +164,10 @@ def verify_videos(dataset, width: int, height: int) -> dict:
 
 def verify(run: Path) -> None:
     summary = parse_json(run / "collection.json")
-    dataset = open_dataset(Path(summary["dataset"]), "torchcodec")
+    dataset_root = run / "lerobot_v3"
+    if not dataset_root.is_dir():
+        dataset_root = Path(summary["dataset"])
+    dataset = open_dataset(dataset_root, "torchcodec")
     records = summary["episodes"]
     width, height = summary["image_size_wh"]
     if (dataset.meta.total_episodes != len(records) or len(dataset) != summary["total_frames"]
