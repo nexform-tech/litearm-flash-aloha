@@ -4,10 +4,11 @@ from __future__ import annotations
 import numpy as np
 
 
-PHASES = ("hover", "descend", "settle", "close", "hold", "lift", "carry", "lower", "open", "retreat", "home")
-TRAJECTORY_PROFILE = "monotone_quintic_v1"
-MAX_SPEED_RAD_S = np.array([0.90] * 7 + [1.45])
-MAX_ACCEL_RAD_S2 = np.array([2.3] * 7 + [4.7])
+PHASES = ("hover", "descend", "settle", "close", "hold", "lift", "carry", "lower", "open", "retreat")
+PHASE_DURATIONS_S = (0.75, 0.48, 0.10, 0.62, 0.10, 0.55, 0.80, 0.52, 0.65, 0.55)
+TRAJECTORY_PROFILE = "compact_quintic_v2"
+MAX_SPEED_RAD_S = np.array([1.38] * 7 + [2.55])
+MAX_ACCEL_RAD_S2 = np.array([4.6] * 7 + [11.0])
 
 
 def sample_trajectory(
@@ -16,7 +17,7 @@ def sample_trajectory(
     waypoints: list,
     fps: int,
     gripper_span_rad: float,
-    durations: tuple[float, ...] | None = None,
+    durations: tuple[float, ...] = PHASE_DURATIONS_S,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return absolute 8-channel commands and a phase per sample.
 
@@ -24,8 +25,8 @@ def sample_trajectory(
     adjoining segments share velocity and zero acceleration. Componentwise
     monotone interpolation keeps joint targets within their endpoint bounds.
     """
-    nominal, joints, openings = zip(*waypoints, strict=True)
-    durations = np.asarray(nominal if durations is None else durations, dtype=float)
+    _, joints, openings = zip(*waypoints, strict=True)
+    durations = np.asarray(durations, dtype=float)
     knots = np.column_stack((
         np.vstack((initial_joints, joints)),
         np.asarray((initial_opening, *openings)) * gripper_span_rad,

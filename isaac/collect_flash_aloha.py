@@ -184,8 +184,12 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
     before = cube.get_world_poses()[0].numpy()[0].copy()
     resolution = plan["frame_size_wh"]
     width, height = resolution
-    desired_frames = {name: int(np.flatnonzero(phases == name)[len(np.flatnonzero(phases == name)) // 2])
-                      for name in VISUAL_PHASES} if probe_index is not None else {}
+    desired_frames = {}
+    if probe_index is not None:
+        for name in VISUAL_PHASES:
+            indices = np.flatnonzero(phases == name)
+            if indices.size:
+                desired_frames[name] = int(indices[len(indices) // 2])
     state_rows, object_rows, probe_rows, action_rows, phase_rows = [], [], [], [], []
     gate_status = {}
     active_gate = None
@@ -195,6 +199,7 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
     fps = plan["fps"]
     gripper_span = plan["gripper_span_rad"]
     gate_phases = {"hold": "grasp", "open": "release"} if "trajectory_profile" in plan else {}
+    max_wait_frames = round(plan.get("max_gate_extra_wait_s", GATE_TIMEOUT_S) * fps)
     with video_writers(output, width, height, plan["fps"], enabled=probe_index is None and not physics_only) as videos:
         index = 0
         while index < len(targets):
@@ -236,7 +241,7 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
             SimulationManager.step(steps=PHYSICS_FPS // fps, update_fabric=fabric)
             if gate and (index + 1 == len(phases) or phases[index + 1] != phase):
                 if stable_frames < GATE_STABLE_FRAMES:
-                    if extra_frames >= round(GATE_TIMEOUT_S * fps):
+                    if extra_frames >= max_wait_frames:
                         timeout = gate
                         break
                     extra_frames += 1

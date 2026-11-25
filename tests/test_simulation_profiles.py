@@ -13,11 +13,11 @@ def test_retiming_blends_motion_within_bounds_and_keeps_contact_dwells():
     fps = 30
     span = 1.14
     initial = np.zeros(7)
-    arm_targets = [0.30, 0.60, 0.60, 0.60, 0.60, 0.67, 0.89, 1.0, 1.0, 1.15, 0.0]
-    openings = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    arm_targets = [0.30, 0.60, 0.60, 0.60, 0.60, 0.67, 0.89, 1.0, 1.0, 1.15]
+    openings = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
     joints = np.column_stack((arm_targets, np.zeros((len(PHASES), 6))))
     waypoints = [(0.2, q, opening) for q, opening in zip(joints, openings, strict=True)]
-    actions, phases = sample_trajectory(initial, 1.0, waypoints, fps, span)
+    actions, phases = sample_trajectory(initial, 1.0, waypoints, fps, span, (0.2,) * len(PHASES))
     frames = np.vstack((np.r_[initial, span], actions))
     assert tuple(phases[np.r_[True, phases[1:] != phases[:-1]]]) == PHASES
     assert phases.shape == (len(actions),)

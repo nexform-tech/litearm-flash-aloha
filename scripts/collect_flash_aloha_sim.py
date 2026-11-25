@@ -150,7 +150,8 @@ def rollout(model: mujoco.MjModel, x: float, y: float, yaw_deg: float,
     plate = np.asarray(scene.plate_pos)
     # The reused planner adds the old object's half-height to its placing pose.
     planned_plate = (*plate[:2], float(plate[2] + CUBE_HALF - OBJECT_HALF))
-    waypoints = plan_waypoints(model, replace(scene, plate_pos=planned_plate))
+    # The task ends after retreat. The next simulation resets directly to home.
+    waypoints = plan_waypoints(model, replace(scene, plate_pos=planned_plate))[:-1]
     q0, g0, *_ = sim.read()
     actions, phases = sample_trajectory(q0, g0, waypoints, contract.fps, contract.gripper_span_rad)
     qpos, states = [], []
@@ -420,7 +421,6 @@ def plan_for_isaac(model: mujoco.MjModel, run: Path, args, contract: CollectionC
     starts = archive_starts(args)
     records = []
     height_offsets = np.asarray(args.isaac_grasp_height_offset_mm, dtype=float) / 1000.0
-    durations = (0.85, 0.75, 0.40, 1.0, 0.25, 0.85, 1.00, 0.75, 1.0, 0.55, 0.90)
     for split, count in (("train", args.train), ("test", args.test)):
         ordered = [cells[split][index] for index in rng.permutation(len(cells[split]))]
         for i in range(count):
@@ -442,11 +442,11 @@ def plan_for_isaac(model: mujoco.MjModel, run: Path, args, contract: CollectionC
                     waypoints = plan_waypoints(model, replace(
                         scene, plate_pos=(*plate[:2], plate[2] + CUBE_HALF - OBJECT_HALF
                                           + args.isaac_release_height_mm / 1000.0),
-                    ))
+                    ))[:-1]
                 except PlanningError:
                     continue
                 actions, phases = sample_trajectory(HOME_Q, 1.0, waypoints, contract.fps,
-                                                    contract.gripper_span_rad, durations)
+                                                    contract.gripper_span_rad)
                 trial_actions.append(actions)
                 trial_phases.append(phases)
                 trial_poses.append([x, y, TABLE_TOP_Z + CUBE_HALF, yaw])
@@ -462,6 +462,7 @@ def plan_for_isaac(model: mujoco.MjModel, run: Path, args, contract: CollectionC
     write_json(run / "plans.json", {
         "control_source": "scripted_ik_absolute_joint_targets", "seed": args.seed,
         "trajectory_profile": TRAJECTORY_PROFILE, "release_height_delta_m": args.isaac_release_height_mm / 1000.0,
+        "max_gate_extra_wait_s": 0.20,
         "start_manifest": str(args.start_manifest) if args.start_manifest else None,
         "fps": contract.fps, "frame_size_wh": [contract.width, contract.height], "cube_side_m": 2 * CUBE_HALF,
         "gripper_span_rad": contract.gripper_span_rad, "task": TASK, "state_names": list(contract.state_names),
@@ -563,8 +564,8 @@ def main() -> None:
     parser.add_argument("--out", required=True, type=Path, help="fresh output directory")
     parser.add_argument("--camera", choices=CAMERAS, default="table_steep")
     parser.add_argument("--operator", choices=("rear", "none"), default="rear")
-    parser.add_argument("--train", type=int, default=192)
-    parser.add_argument("--test", type=int, default=48)
+    parser.add_argument("--train", type=int, default=1)
+    parser.add_argument("--test", type=int, default=1)
     parser.add_argument("--seed", type=int, default=1123)
     parser.add_argument("--repo-id", default="local/litearm_flash_small_red_cube")
     parser.add_argument("--start-manifest", type=Path, help="use accepted archive starts in their original split cells")
