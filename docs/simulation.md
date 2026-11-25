@@ -27,6 +27,14 @@ checkouts provide the MJCF, meshes, and Python constants. The reference module
 provides camera geometry and the feature names. Reading the two Python
 constant modules executes their top-level code. [Input provenance](provenance.md)
 
+Both collectors sample a quintic reference at the 30 Hz recording rate. The
+reference carries velocity through compatible motion waypoints and settles at
+grasp and release. Its per-axis limits are 0.90 rad/s and 2.3 rad/s² for the arm,
+and 1.45 rad/s and 4.7 rad/s² for the commanded jaw opening. Use the trace's
+`state` to measure the simulator's response. The five-finger skin follows the
+gripper base and flexes from the same measured opening used for
+`observation.state` in the current camera frame.
+
 ## 2. Collect a MuJoCo pilot
 
 Start with one episode per split. Headless rendering defaults to EGL.
@@ -44,6 +52,12 @@ state and action traces under `traces/`, and evidence in `attempts.jsonl`,
 `collection.json`, and `dataset_validation.json`. Use the `probe` mode with a
 fresh output path to compare simulated camera viewpoints and projected masks.
 Its `--mask-model` defaults to `MODEL` in the selected `SIM_ROOT`.
+
+To repeat a previous run, pass its `collection.json` as `--start-manifest`
+to `collect` or `plan`. Set `--train` and `--test` to the desired counts.
+The collector tries the archived cube position and yaw first. Further position
+attempts stay in the same spatial cell and split. Use a fresh `--out` for the
+new recording.
 
 ## 3. Record and export an Isaac Sim pilot
 
@@ -67,10 +81,14 @@ Use `--probe --limit 1` on a separate capture path for camera images, or
 `--physics-only --limit 1` for contact and pose checks. To assemble accepted
 recordings across separate runs, use `isaac-recover` with the original
 `--plans` and one `--capture` per raw run, then export from the recovered
-directory. If a cube fails to lift, inspect `attempts.jsonl`. To evaluate a new
-set of offsets, regenerate plans with the same seed and split sizes and pass
-`--isaac-grasp-height-offset-mm 6 10 4 12`. Record only the missing episode IDs,
-keeping their original grid cells and referenced NPZ files.
+directory. Inspect `attempts.jsonl` for measured opening, jaw contact forces,
+and failures. Isaac requires both jaws to contact the cube before lifting
+and both to open and lose contact before retreating. Each check must hold for
+three frames. The arm can wait up to 1.2 seconds after the nominal phase.
+The grasp height candidates default to `8 10 6 12 4 14` mm above the original IK
+target. The release target is 10 mm higher to let the jaws open above the plate.
+Adjust these with `--isaac-grasp-height-offset-mm` and
+`--isaac-release-height-mm` when evaluating a new scene.
 
 ## 4. Reproduce the paired mask evaluation
 
