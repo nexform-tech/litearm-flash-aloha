@@ -192,6 +192,7 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
             if indices.size:
                 desired_frames[name] = int(indices[len(indices) // 2])
     state_rows, object_rows, probe_rows, action_rows, phase_rows = [], [], [], [], []
+    tool_rows = []
     gate_status = {}
     active_gate = None
     stable_frames = extra_frames = 0
@@ -209,6 +210,8 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
             actual = robot.get_dof_positions().numpy()[0].copy()
             position, rotation = [item.numpy()[0].copy() for item in cube.get_world_poses()]
             object_rows.append([*position, *rotation])
+            grip_pose = [item.numpy()[0] for item in grip.get_world_poses()]
+            tool_rows.append(np.concatenate(grip_pose))
             jaw_opening = 1 - actual[7:9] / GRIP_CLOSED
             openness = float(np.clip(jaw_opening.mean(), 0.0, 1.0))
             state_rows.append([*actual[:7], openness * gripper_span])
@@ -227,7 +230,6 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
                 stable_frames = stable_frames + 1 if ready else 0
             capture = bool(videos) or (extra_frames == 0 and desired_frames.get(phase) == index)
             if capture:
-                grip_pose = [item.numpy()[0] for item in grip.get_world_poses()]
                 operator.set_gripper_pose(*grip_pose, openness)
                 if videos:
                     rep.orchestrator.step(delta_time=0.0, rt_subframes=1, pause_timeline=False)
@@ -262,7 +264,8 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
     if max_drift > 0.001:
         quality["success"] = False
     np.savez_compressed(output / "trajectory.npz", state=np.asarray(state_rows, dtype=np.float32),
-                        action=np.asarray(action_rows, dtype=np.float32), phase=phases, object_pose=poses)
+                        action=np.asarray(action_rows, dtype=np.float32), phase=phases, object_pose=poses,
+                        tool_pose=np.asarray(tool_rows))
     if probe_rows:
         write_json(output / "camera_rows.json", probe_rows)
     return quality

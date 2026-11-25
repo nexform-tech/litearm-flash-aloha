@@ -5,10 +5,11 @@ import numpy as np
 
 
 PHASES = ("hover", "descend", "settle", "close", "hold", "lift", "carry", "lower", "open", "retreat")
-PHASE_DURATIONS_S = (0.75, 0.48, 0.10, 0.62, 0.10, 0.55, 0.80, 0.52, 0.65, 0.55)
-TRAJECTORY_PROFILE = "compact_quintic_v2"
-MAX_SPEED_RAD_S = np.array([1.38] * 7 + [2.55])
-MAX_ACCEL_RAD_S2 = np.array([4.6] * 7 + [11.0])
+PHASE_DURATIONS_S = (0.60, 0.40, 0.10, 0.56, 0.10, 0.41, 0.61, 0.40, 0.56, 0.60)
+TRAJECTORY_PROFILE = "raised_quintic_v3"
+MAX_SPEED_RAD_S = np.array([2.05] * 7 + [3.40])
+MAX_ACCEL_RAD_S2 = np.array([8.0] * 7 + [17.0])
+FINISH_SETTLE_S = 0.10
 
 
 def sample_trajectory(
@@ -86,4 +87,9 @@ def sample_trajectory(
         segment = knots[index] + u * start[index] + u**3 * (c3[index] + u * (c4[index] + u * c5[index]))
         segment[-1] = knots[index + 1]
         actions.append(segment)
+    # Record the measured end of the deceleration after the final command.
+    # The observation in each row precedes that row's position target.
+    finish_frames = round(FINISH_SETTLE_S * fps)
+    actions.append(np.repeat(knots[-1][None], finish_frames, axis=0))
+    frames[-1] += finish_frames
     return np.concatenate(actions), np.repeat(PHASES, frames)
