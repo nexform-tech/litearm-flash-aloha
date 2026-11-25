@@ -45,9 +45,11 @@ order. [Official recording format](https://github.com/JohnYao93/flash-aloha/blob
 
 The LiteArm workflows came from the `occlusion-masking` working directory.
 This repository carries its source, the Flash simulation calibration, and
-compact validation records. The raw captures, full experiment outputs, and
-simulation assets live in their original archives or upstream checkouts.
-The private repository uses the team support channel through GitHub issues.
+compact validation records. The original Chinese reports are under
+`docs/evidence/zh-CN/`, and the final simulation datasets are in the local data
+archive. Raw captures and simulation assets are available from the original or
+upstream workspaces. The private repository uses GitHub issues for team support.
+[Archive locations](validation.md#archived-reproduction)
 
 ## External inputs
 

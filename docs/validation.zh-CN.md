@@ -29,10 +29,21 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
 | [MuJoCo v3 回读](evidence/mujoco_archive_validation.json) | 240 个 MuJoCo 回合，192 个训练、48 个按位置留出，每路相机 73,440 帧 |
 | [合成诊断](evidence/synthetic_policy.png) | 平面策略比较原图、手臂带遮罩、完整遮罩和背景参考四组条件 |
 
-完整归档位于原工作站的 `occlusion-masking` 目录下。预处理归档在
-`isaac/outputs/flash_aloha_repro_20261119/`，脚本驱动的仿真物理归档在
-`data/flash_aloha_small_red_cube_20261123.4Jf2jbAb/`。指标对应记录中的
-仿真或合成场景。物理装置需要使用自己的标定并验证可见性。
+本机当前的仿真数据和共用证据位于
+`data/datasets/bulk_smoothed_20261125/`。两套原生数据集根目录是
+`isaac_v3/lerobot_v3/` 和 `mujoco/lerobot_v3/`。
+从该数据集目录运行 `sha256sum --check evidence/lerobot_datasets.sha256` 可校验两套数据。
+2026-11-23 的早期批次已清理，仅保留证据和少量元数据于
+`data/archive/bulk_original_20261123/`。
+
+三份中文原报告中的证据链接指向本机归档和原工作目录。
+[方法指南](evidence/zh-CN/FLASH_ALOHA_GUIDE.md) ·
+[遮罩复现报告](evidence/zh-CN/FLASH_ALOHA_REPRO_REPORT.md) ·
+[仿真采集报告](evidence/zh-CN/FLASH_ALOHA_SIM_COLLECTION.md)
+
+Isaac 全量校验会读取 `occlusion-masking` 中的原始轨迹。早期预处理证据在该工作目录的
+`isaac/outputs/flash_aloha_repro_20261119/`。指标对应记录中的仿真或合成场景。
+物理装置需要使用自己的标定并验证可见性。
 
 ## 重跑合成诊断
 

@@ -35,11 +35,24 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
 | [MuJoCo v3 read-back](evidence/mujoco_archive_validation.json) | 240 MuJoCo episodes, 192 training and 48 held out by position, 73,440 frames per camera |
 | [Synthetic diagnostic](evidence/synthetic_policy.png) | Planar policy comparison among raw, hand-band mask, full mask, and background-reference conditions |
 
-On the original workstation, the full archives are relative to the
-`occlusion-masking` checkout. For preprocessing, use
-`isaac/outputs/flash_aloha_repro_20261119/`. For scripted physics data, use
-`data/flash_aloha_small_red_cube_20261123.4Jf2jbAb/`. The metrics describe the recorded simulator or synthetic scene. A
-physical rig requires its own calibration and visibility validation.
+On this workstation, the current simulation datasets and shared evidence are
+under `data/datasets/bulk_smoothed_20261125/`.
+Open the native roots `isaac_v3/lerobot_v3/` and `mujoco/lerobot_v3/`.
+Run `sha256sum --check evidence/lerobot_datasets.sha256` from the dataset
+directory to verify both datasets. The earlier 2026-11-23 batch was pruned;
+its evidence and small metadata remain under
+`data/archive/bulk_original_20261123/`.
+
+The original Chinese reports link to evidence in the local archive and the
+original workspace. [Method guide](evidence/zh-CN/FLASH_ALOHA_GUIDE.md) ·
+[Masking reproduction](evidence/zh-CN/FLASH_ALOHA_REPRO_REPORT.md) ·
+[Simulation collection](evidence/zh-CN/FLASH_ALOHA_SIM_COLLECTION.md)
+
+Full Isaac revalidation reads the original trajectories in `occlusion-masking`.
+The earlier preprocessing evidence is under that workspace's
+`isaac/outputs/flash_aloha_repro_20261119/`. These metrics describe the recorded
+simulator or synthetic scene. A physical rig requires its own calibration and
+visibility validation.
 
 ## Repeat the synthetic diagnostic
 

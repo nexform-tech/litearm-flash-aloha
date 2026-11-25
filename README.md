@@ -33,6 +33,7 @@ reading and exporting video datasets. [Setup](docs/setup.md)
 
 - Inspect, preview, and export an existing dataset. [Masking guide](docs/masking.md)
 - Generate red-cube pick-and-place data with MuJoCo or Isaac Sim. [Simulation guide](docs/simulation.md)
+- Train a local LeRobot policy and evaluate an ACT checkpoint in MuJoCo. [ACT workflow](docs/act-workflow.md)
 - Review the RGB and control data contracts. [Architecture](docs/architecture.md)
 - Find regression commands and archived results. [Validation](docs/validation.md)
 - Find project provenance and upstream license terms. [Provenance](docs/provenance.md)

@@ -40,8 +40,9 @@ git -C upstream/flash-aloha rev-parse --short HEAD
 ## 本地摘取
 
 LiteArm 流程来自 `occlusion-masking` 工作目录。本仓库包含其代码、Flash 仿真标定
-和精简验证记录。原始录制、完整实验输出及仿真资产保存在原归档或上游工作目录中。
-团队通过私有仓库的 GitHub Issue 提供支持。
+和精简验证记录。中文实验原报告在 `docs/evidence/zh-CN/`，正式仿真数据集位于本机
+数据归档。原始录制和仿真资产可从原工作目录或上游工作目录获取。团队通过私有仓库的
+GitHub Issue 提供支持。 [归档位置](validation.zh-CN.md#归档复现记录)
 
 ## 外部输入
 
