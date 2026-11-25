@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 from isaacsim.core.simulation_manager import SimulationManager
 from operator_proxy import OperatorProxy, _set_pose, bind, make_material
+from occlusion_masking.simulation_hand import HAND_PROFILE
 from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
 
 CUBE = "/World/FlashSmallRedCube"
@@ -221,7 +222,7 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
             capture = bool(videos) or (extra_frames == 0 and desired_frames.get(phase) == index)
             if capture:
                 grip_pose = [item.numpy()[0] for item in grip.get_world_poses()]
-                operator.set_gripper_pose(*grip_pose)
+                operator.set_gripper_pose(*grip_pose, openness)
                 if videos:
                     rep.orchestrator.step(delta_time=0.0, rt_subframes=1, pause_timeline=False)
                     for name, writer in videos.items():
@@ -332,6 +333,7 @@ def main():
                   flush=True)
     manifest = {**plan, "episodes": records, "requested": count, "physics_fps": PHYSICS_FPS, "probe": args.probe,
                 "physics_only": args.physics_only,
+                "hand_profile": None if args.physics_only else HAND_PROFILE,
                 "evidence_kind": "isaac_sim_physx_scripted" if args.physics_only else "isaac_sim_physx_scripted_with_rtx"}
     write_json(args.out / "recording.json", manifest)
 

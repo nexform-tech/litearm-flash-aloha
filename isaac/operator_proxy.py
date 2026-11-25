@@ -1,24 +1,16 @@
-"""A more realistic 3D operator for the LiteArm7 USD scene.
-
-The operator is still procedural (no external human mesh), but it now has:
-
-* an anatomically-proportioned hand with a palm, wrist, four fingers with three
-  phalanges each, a three-segment thumb, joint spheres and nails;
-* a two-link arm solved with IK from a fixed shoulder to the wrist, so the elbow
-  bends naturally as the gripper moves;
-* a torso, neck, head, hair, pelvis and legs.
-
-The hand root follows the gripper; the fingers are curled into a power grip
-around the handle.  The proxy is only used for controlled occlusion experiments
-and is labelled `operator` for semantic segmentation.
-"""
+"""Procedural USD operator with a gripper-driven visual hand."""
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from occlusion_masking.simulation_hand import SKIN_RGB, WRIST_ANCHOR, hand_faces, hand_surface
 
 
 # --------------------------------------------------------------------------- #
@@ -169,10 +161,7 @@ class OperatorProxy:
         if self.head_centre is None:
             self.head_centre = np.array([0.65, 0.40, 0.66])
         self.root = UsdGeom.Xform.Define(self.stage, self.root_path)
-        self.skin = make_material(self.stage, self.root_path + "/Skin",
-                                  (0.80, 0.56, 0.43), 0.48)
-        self.nail = make_material(self.stage, self.root_path + "/Nail",
-                                  (0.90, 0.78, 0.70), 0.28)
+        self.skin = make_material(self.stage, self.root_path + "/Skin", SKIN_RGB, 0.54)
         self.shirt = make_material(self.stage, self.root_path + "/Shirt",
                                    (0.10, 0.16, 0.28), 0.75)
         self.trousers = make_material(self.stage, self.root_path + "/Trousers",
@@ -185,7 +174,7 @@ class OperatorProxy:
         self._build_body()
         self.paths = [str(p.GetPath()) for p in Usd.PrimRange(self.root.GetPrim())]
         self.leaf_paths = [str(p.GetPath()) for p in Usd.PrimRange(self.root.GetPrim())
-                           if p.GetTypeName() in ("Sphere", "Capsule", "Cylinder", "Cube")]
+                           if p.IsA(UsdGeom.Gprim)]
         self.group_paths = {
             "hand": self.root_path + "/hand",
             "upper_arm": self.root_path + "/upper_arm",
@@ -203,62 +192,27 @@ class OperatorProxy:
 
     # -- hand -------------------------------------------------------------
     def _build_hand(self):
-        # palm: flattened ellipsoid
-        _sphere(self.stage, self.root_path + "/hand/palm",
-                (0.0, -0.035, 0.030), 1.0, self.skin,
-                scale=(0.055, 0.034, 0.021))
-        # wrist
-        # wrist sits behind the original wrist camera; a thin connector runs
-        # below the camera so the camera is not inside opaque geometry
-        _cylinder(self.stage, self.root_path + "/hand/wrist",
-                  (0.0, -0.165, 0.030), (0.0, -0.110, 0.030),
-                  0.028, self.skin)
-        _cylinder(self.stage, self.root_path + "/hand/wrist_link",
-                  (0.0, -0.110, 0.010), (0.0, -0.050, 0.012),
-                  0.016, self.skin)
-        # four fingers: x offsets, three segment lengths
-        fingers = [
-            (-0.034, (0.032, 0.023, 0.018), 0.0090),
-            (-0.011, (0.036, 0.026, 0.020), 0.0095),
-            (0.012, (0.034, 0.024, 0.019), 0.0092),
-            (0.035, (0.028, 0.020, 0.016), 0.0082),
-        ]
-        for i, (x, lengths, radius) in enumerate(fingers):
-            p0 = np.array([x, -0.015, 0.030])
-            angles = [math.radians(55), math.radians(115), math.radians(165)]
-            points = [p0]
-            for length, angle in zip(lengths, angles):
-                points.append(points[-1] + length * np.array(
-                    [0.0, math.cos(angle), math.sin(angle)]))
-            for j in range(3):
-                r = radius * (1.0 - 0.12 * j)
-                _capsule(self.stage, f"{self.root_path}/hand/finger_{i}_{j}",
-                         points[j], points[j + 1], r, self.skin)
-                _sphere(self.stage, f"{self.root_path}/hand/joint_{i}_{j}",
-                        points[j], r * 1.08, self.skin)
-            _sphere(self.stage, f"{self.root_path}/hand/tip_{i}",
-                    points[-1], radius * 0.82, self.skin)
-            # nail on the back of the distal phalanx
-            _sphere(self.stage, f"{self.root_path}/hand/nail_{i}",
-                    points[-1] + np.array([0.0, -0.002, 0.004]),
-                    radius * 0.55, self.nail, scale=(1.0, 0.7, 0.35))
-        # thumb: three segments crossing the palm
-        p0 = np.array([-0.055, -0.034, 0.018])
-        pts = [p0,
-               p0 + np.array([0.020, 0.018, 0.012]),
-               p0 + np.array([0.040, 0.036, 0.024]),
-               p0 + np.array([0.052, 0.046, 0.032])]
-        radii = [0.0110, 0.0098, 0.0085]
-        for j in range(3):
-            _capsule(self.stage, f"{self.root_path}/hand/thumb_{j}",
-                     pts[j], pts[j + 1], radii[j], self.skin)
-            _sphere(self.stage, f"{self.root_path}/hand/thumb_joint_{j}",
-                    pts[j], radii[j] * 1.08, self.skin)
-        _sphere(self.stage, self.root_path + "/hand/thumb_tip",
-                pts[-1], radii[-1] * 0.85, self.skin)
-        _sphere(self.stage, self.root_path + "/hand/thumb_nail",
-                pts[-1] + np.array([0.001, -0.002, 0.003]),
-                radii[-1] * 0.55, self.nail, scale=(1.0, 0.7, 0.35))
+        mesh = UsdGeom.Mesh.Define(self.stage, self.root_path + "/hand/skin")
+        faces = hand_faces()
+        mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+        mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(faces), 3, dtype=np.int32)))
+        mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(faces.ravel()))
+        mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+        self.hand_points = mesh.CreatePointsAttr()
+        self.hand_normals = mesh.CreateNormalsAttr()
+        self.hand_extent = mesh.CreateExtentAttr()
+        self.hand_opening = None
+        self._pose_hand(1.0)
+        bind(mesh.GetPrim(), self.skin)
+
+    def _pose_hand(self, opening):
+        if opening == self.hand_opening:
+            return
+        points, normals = hand_surface(opening)
+        self.hand_points.Set(Vt.Vec3fArray.FromNumpy(points.astype(np.float32)))
+        self.hand_normals.Set(Vt.Vec3fArray.FromNumpy(normals.astype(np.float32)))
+        self.hand_extent.Set(Vt.Vec3fArray([Gf.Vec3f(*points.min(axis=0)), Gf.Vec3f(*points.max(axis=0))]))
+        self.hand_opening = opening
 
     # -- arm --------------------------------------------------------------
     def _build_arm(self):
@@ -370,13 +324,14 @@ class OperatorProxy:
                     xf.SetXformOpOrder([yaw, *ops])
 
     # -- public -----------------------------------------------------------
-    def set_gripper_pose(self, position, quaternion_wxyz):
+    def set_gripper_pose(self, position, quaternion_wxyz, opening):
         position = np.asarray(position, float).reshape(3)
         if self.grip_yaw_deg:
             half_angle = math.radians(self.grip_yaw_deg) / 2.0
             quaternion_wxyz = quat_mul(quaternion_wxyz, (math.cos(half_angle), 0, 0, math.sin(half_angle)))
         _set_pose(UsdGeom.Xformable(self.hand), translate=position,
                   orient=quaternion_wxyz)
+        self._pose_hand(opening)
         # wrist point in the hand/gripper frame
         w, x, y, z = quaternion_wxyz
         R = np.array([
@@ -384,7 +339,7 @@ class OperatorProxy:
             [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
             [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)],
         ])
-        wrist = position + R @ np.array([0.0, -0.120, 0.020])
+        wrist = position + R @ WRIST_ANCHOR
         self._update_arm(wrist)
         return float(np.linalg.norm(wrist - self.shoulder))
 

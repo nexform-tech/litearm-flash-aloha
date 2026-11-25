@@ -22,6 +22,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from occlusion_masking.simulation_hand import HAND_PROFILE, SKIN_RGB, WRIST_ANCHOR, hand_faces, hand_surface
 from occlusion_masking.simulation_trajectory import TRAJECTORY_PROFILE, sample_trajectory
 
 SIM_PROJECT = ROOT.parent / "litearm-vla-sim"
@@ -33,6 +34,8 @@ X_BOUNDS = (0.235, 0.365)
 Y_BOUNDS = (-0.090, 0.047)
 NX, NY = 10, 8
 OPERATOR_GROUP = 5
+HAND_MESH = "operator_hand_skin"
+HAND_YAW_QUAT = np.array([0.0, 0.0, 0.0, 1.0])
 SHOULDER = np.array([-0.175, -0.12, 0.53])
 CAMERAS = {
     # position, look-at point, vertical FOV in degrees, up vector
@@ -98,19 +101,27 @@ def build_scene(contract: CollectionContract) -> mujoco.MjModel:
     spec.geom("object_geom").rgba = [0.90, 0.028, 0.020, 1.0]
     for name, (position, target, fovy, up) in CAMERAS.items():
         spec.worldbody.add_camera(name=name, pos=position, quat=_lookat_quat(position, target, up), fovy=fovy)
+    skin = spec.add_material(name="operator_skin", rgba=[*SKIN_RGB, 1.0], specular=0.12, shininess=0.18)
     parts = [
         ("torso", (-0.30, -0.15, 0.41), "capsule", [0.095, 0.17], [0.15, 0.22, 0.32], False),
         ("head", (-0.31, -0.14, 0.685), "sphere", [0.077], [0.66, 0.43, 0.30], False),
         ("upper", SHOULDER, "capsule", [0.042, 0.165], [0.15, 0.22, 0.32], True),
-        ("forearm", SHOULDER, "capsule", [0.030, 0.15], [0.70, 0.48, 0.35], True),
-        ("hand", SHOULDER, "ellipsoid", [0.047, 0.030, 0.023], [0.70, 0.48, 0.35], True),
+        ("forearm", SHOULDER, "capsule", [0.027, 0.15], SKIN_RGB, True),
     ]
-    shapes = {"capsule": mujoco.mjtGeom.mjGEOM_CAPSULE, "sphere": mujoco.mjtGeom.mjGEOM_SPHERE,
-              "ellipsoid": mujoco.mjtGeom.mjGEOM_ELLIPSOID}
+    shapes = {"capsule": mujoco.mjtGeom.mjGEOM_CAPSULE, "sphere": mujoco.mjtGeom.mjGEOM_SPHERE}
     for name, position, shape, size, color, mocap in parts:
         body = spec.worldbody.add_body(name=f"operator_{name}", pos=position, mocap=mocap)
-        body.add_geom(name=f"operator_{name}_geom", type=shapes[shape], size=size, rgba=[*color, 1.0],
-                      group=OPERATOR_GROUP, contype=0, conaffinity=0)
+        geom = body.add_geom(name=f"operator_{name}_geom", type=shapes[shape], size=size, rgba=[*color, 1.0],
+                             group=OPERATOR_GROUP, contype=0, conaffinity=0)
+        if name == "forearm":
+            geom.material = skin.name
+    points, normals = hand_surface(1.0)
+    faces = hand_faces().ravel().tolist()
+    spec.add_mesh(name=HAND_MESH, uservert=points.ravel().tolist(), usernormal=normals.ravel().tolist(),
+                  userface=faces, userfacenormal=faces)
+    hand = spec.worldbody.add_body(name="operator_hand", pos=SHOULDER, mocap=True)
+    hand.add_geom(name="operator_hand_geom", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=HAND_MESH,
+                  material=skin.name, group=OPERATOR_GROUP, contype=0, conaffinity=0)
     model = spec.compile()
     model.opt.timestep = 1.0 / (contract.fps * SUBSTEPS)
     model.vis.global_.offwidth = max(contract.width, model.vis.global_.offwidth)
@@ -177,12 +188,27 @@ class Replay:
         self.data = mujoco.MjData(model)
         self.option = mujoco.MjvOption()
         self.option.geomgroup[3] = 0  # collision proxies
+        self.hand_id = int(model.body("operator_hand").mocapid[0])
+        self.mesh_id = model.mesh(HAND_MESH).id
+        self.mesh_origin = model.mesh_pos[self.mesh_id]
+        self.mesh_rotation = np.empty(9)
+        mujoco.mju_quat2Mat(self.mesh_rotation, model.mesh_quat[self.mesh_id])
+        self.mesh_rotation = self.mesh_rotation.reshape(3, 3)
+        self.hand_opening = 1.0
+        self.opening = 1.0
 
-    def set_pose(self, pose: np.ndarray) -> None:
+    def set_pose(self, pose: np.ndarray, opening: float) -> None:
         self.data.qpos[:] = pose
         mujoco.mj_kinematics(self.model, self.data)
-        hand = self.data.body("Link6").xpos + [-0.048, -0.02, 0.040]
-        span = hand - SHOULDER
+        grip = self.data.body("grip_base_link")
+        self.data.mocap_pos[self.hand_id] = grip.xpos
+        hand_quat = self.data.mocap_quat[self.hand_id]
+        mujoco.mju_mulQuat(hand_quat, grip.xquat, HAND_YAW_QUAT)
+        wrist_offset = np.empty(3)
+        mujoco.mju_rotVecQuat(wrist_offset, WRIST_ANCHOR, hand_quat)
+        wrist = grip.xpos + wrist_offset
+        self.opening = opening
+        span = wrist - SHOULDER
         length = np.linalg.norm(span)
         direction = span / length
         lateral = np.array([0.0, -1.0, -0.2])
@@ -190,17 +216,33 @@ class Replay:
         lateral /= np.linalg.norm(lateral)
         t = min(length, (0.33**2 - 0.30**2 + length**2) / (2 * length))
         elbow = SHOULDER + t * direction + np.sqrt(max(0.0, 0.33**2 - t**2)) * lateral
-        for name, start, stop in (("upper", SHOULDER, elbow), ("forearm", elbow, hand)):
+        for name, start, stop in (("upper", SHOULDER, elbow), ("forearm", elbow, wrist)):
             mocap = int(self.model.body(f"operator_{name}").mocapid[0])
             delta = stop - start
             self.data.mocap_pos[mocap] = (start + stop) / 2
             mujoco.mju_quatZ2Vec(self.data.mocap_quat[mocap], delta / np.linalg.norm(delta))
-        hand_id = int(self.model.body("operator_hand").mocapid[0])
-        self.data.mocap_pos[hand_id] = hand
         mujoco.mj_forward(self.model, self.data)
+
+    def _pose_hand(self) -> None:
+        if self.opening == self.hand_opening:
+            return
+        points, normals = hand_surface(self.opening)
+        model, index = self.model, self.mesh_id
+        vertex_start = model.mesh_vertadr[index]
+        normal_start = model.mesh_normaladr[index]
+        # MuJoCo compiles each mesh into its own centered, rotated frame.
+        model.mesh_vert[vertex_start:vertex_start + len(points)] = (points - self.mesh_origin) @ self.mesh_rotation
+        model.mesh_normal[normal_start:normal_start + len(normals)] = normals @ self.mesh_rotation
+        # The pinned classic renderer owns the OpenGL and MuJoCo contexts.
+        if self.renderer._gl_context is not None:
+            self.renderer._gl_context.make_current()
+        mujoco.mjr_uploadMesh(model, self.renderer._mjr_context, index)
+        self.hand_opening = self.opening
 
     def image(self, camera: str, operator: bool, segmentation: bool = False) -> np.ndarray:
         self.option.geomgroup[OPERATOR_GROUP] = operator
+        if operator:
+            self._pose_hand()
         if segmentation:
             self.renderer.enable_segmentation_rendering()
         try:
@@ -276,7 +318,7 @@ def probe(replay: Replay, run: Path, selected_camera: str,
             indices = np.flatnonzero(trace["phase"] == phase)
             probe_frames[tag] = int(indices[len(indices) // 2])
         for phase, index in probe_frames.items():
-            replay.set_pose(trace["qpos"][index])
+            replay.set_pose(trace["qpos"][index], float(trace["state"][index, 7]) / contract.gripper_span_rad)
             q = trace["state"][index, :7]
             fk = maskers["end_effector"].arm.pose(q, "wrist")[:3, 3]
             fk_errors.append(float(np.linalg.norm(fk - replay.data.body("Link6").xpos)))
@@ -481,7 +523,7 @@ def collect(replay: Replay, run: Path, args, contract: CollectionContract) -> No
                 else:
                     raise RuntimeError(f"no valid sample in {split} cell {cell} after 8 attempts")
                 for row, qpos in enumerate(trace["qpos"]):
-                    replay.set_pose(qpos)
+                    replay.set_pose(qpos, float(trace["state"][row, 7]) / contract.gripper_span_rad)
                     images = {key: replay.image(camera, args.operator == "rear") for key, camera in cameras.items()}
                     writer.add_frame({**images, "observation.state": trace["state"][row],
                                       "action": trace["action"][row], "task": TASK})
@@ -504,6 +546,7 @@ def collect(replay: Replay, run: Path, args, contract: CollectionContract) -> No
                "reference_contract": str(contract.reference_contract),
                "control_source": "scripted_ik_absolute_joint_targets",
                "trajectory_profile": TRAJECTORY_PROFILE,
+               "hand_profile": HAND_PROFILE if args.operator == "rear" else None,
                "start_manifest": str(args.start_manifest) if args.start_manifest else None,
                "gripper": {"closed_rad": 0.0, "sim_full_open_rad": contract.gripper_span_rad, "source": str(contract.gripper_constants)},
                "bounds_m": {"x": X_BOUNDS, "y": Y_BOUNDS}, "grid_xy": [NX, NY], "splits": splits,

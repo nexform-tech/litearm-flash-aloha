@@ -1,5 +1,6 @@
 import numpy as np
 
+from occlusion_masking.simulation_hand import hand_faces, hand_surface
 from occlusion_masking.simulation_trajectory import (
     MAX_ACCEL_RAD_S2,
     MAX_SPEED_RAD_S,
@@ -32,3 +33,21 @@ def test_retiming_blends_motion_within_bounds_and_keeps_contact_dwells():
     assert (actions[boundary + 1, 0] - actions[boundary - 1, 0]) * fps / 2 > 0.20
     assert np.all(actions[np.isin(phases, ("settle", "close", "hold")), 0] == 0.60)
     assert np.all(actions[phases == "open", 0] == 1.0)
+
+
+def test_hand_topology_and_wrist_remain_stable_while_digits_flex():
+    open_points, open_normals = hand_surface(1.0)
+    half_points, half_normals = hand_surface(0.5)
+    closed_points, closed_normals = hand_surface(0.25)
+    triangles = hand_faces()
+    assert triangles.min() == 0 and triangles.max() == len(open_points) - 1
+    assert open_points.shape == half_points.shape == closed_points.shape
+    for normals in (open_normals, half_normals, closed_normals):
+        np.testing.assert_allclose(np.linalg.norm(normals, axis=1), 1.0, atol=1e-12)
+    np.testing.assert_array_equal(open_points[:10], closed_points[:10])
+    # The last vertex caps the thumb tip; the other fingertips flex too.
+    assert np.linalg.norm(open_points[-1] - closed_points[-1]) > 0.025
+    assert np.max(np.linalg.norm(half_points - open_points, axis=1)) > 0.025
+    np.testing.assert_allclose(hand_surface(2)[0], open_points)
+    nearby = hand_surface(0.25 + 0.001)[0]
+    assert np.max(np.linalg.norm(nearby - closed_points, axis=1)) < 0.00015
