@@ -10,6 +10,37 @@ the Flash ALOHA strategy format and projection conventions to a single
 LiteArm. The upstream snapshot is `aec35bb7d29bf16fe360fd5abe71f976356b5a24`.
 The upstream MIT notice applies to upstream material. [Project and paper](https://johnyao93.github.io/flash-aloha/) · [Upstream source](https://github.com/JohnYao93/flash-aloha/tree/aec35bb7d29bf16fe360fd5abe71f976356b5a24) · [MIT notice](../licenses/flash-aloha-MIT.txt)
 
+## Upstream source checkout
+
+The `upstream/flash-aloha/` submodule pins the same official commit already
+used as the masking reference. From the repository root, fetch that version
+and check the recorded commit.
+
+```bash
+git submodule update --init -- upstream/flash-aloha
+git -C upstream/flash-aloha rev-parse --short HEAD
+```
+
+The command reports `aec35bb`. Read the upstream README from that directory.
+Use a separate Python environment when running upstream tools. Upstream
+vendored components carry their own license terms. [Upstream README](https://github.com/JohnYao93/flash-aloha/blob/aec35bb7d29bf16fe360fd5abe71f976356b5a24/README.md)
+
+## Compare the workflows
+
+| Aspect | Official Flash ALOHA | LiteArm workflow |
+| --- | --- | --- |
+| Robots and capture | Hand-guided ARX L5 or Trossen_L5, with single-arm and bimanual recipes | LiteArm and LiteGrip simulation in MuJoCo and Isaac Sim. The masking CLI processes local recordings in LeRobot v3 format |
+| Episode format | Control rows in `control.zarr` reference exact frames in independently recorded camera MP4 streams | Native LeRobot v3 with Parquet rows, camera videos, and named state and action. The separate masked export encodes H.264 |
+| Mask geometry | URDF and PyKDL calculate link poses. YAML defines projected polygons and fixed regions | MuJoCo and MJCF calculate poses for seven named LiteArm joints. `gripper.pos` remains part of the recorded state and action. `full_pose=True` optionally rotates the projected polygon with the link |
+| Image order | Resize to the policy image size, apply the mask, then convert channels and scale | Mask the RGB at the saved camera size, then let the policy run its own resize and normalization |
+| Policy and execution | ACT and Flow recipes, direct inference that checks the saved mask contract, and action-chunk blending | `FlashTransform` supplies the shared preprocessing for export and inference. Policy comparisons run on a synthetic planar scene and simulation collectors use scripted trajectories |
+
+Both workflows compute the mask from the joint state aligned with each image.
+The default projected polygon follows the link translation along base-aligned
+axes. The wrist camera transform uses the end-effector pose. Moving a dataset or checkpoint between the workflows requires reconciling the
+episode format, camera geometry, named state and action, and preprocessing
+order. [Official recording format](https://github.com/JohnYao93/flash-aloha/blob/aec35bb7d29bf16fe360fd5abe71f976356b5a24/docs/episode_storage.md) · [Official preprocessing](https://github.com/JohnYao93/flash-aloha/blob/aec35bb7d29bf16fe360fd5abe71f976356b5a24/docs/image_preprocessing.md#masking) · [LiteArm masking](masking.md)
+
 ## Local extraction
 
 The LiteArm workflows came from the `occlusion-masking` working directory.
