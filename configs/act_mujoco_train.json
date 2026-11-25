@@ -1,0 +1,30 @@
+{
+  "policy": {
+    "type": "act",
+    "device": "cuda",
+    "pretrained_backbone_weights": "ResNet18_Weights.IMAGENET1K_V1",
+    "chunk_size": 32,
+    "n_action_steps": 6,
+    "dim_model": 256,
+    "dim_feedforward": 1024,
+    "n_encoder_layers": 3,
+    "use_vae": false,
+    "dropout": 0.05,
+    "optimizer_lr": 0.0001,
+    "optimizer_lr_backbone": 0.000025,
+    "push_to_hub": false
+  },
+  "dataset": {
+    "video_backend": "torchcodec"
+  },
+  "batch_size": 8,
+  "steps": 2400,
+  "num_workers": 4,
+  "seed": 1125,
+  "log_freq": 50,
+  "save_checkpoint": true,
+  "save_freq": 1200,
+  "eval_freq": 0,
+  "job_name": "flash_aloha_mujoco_act",
+  "wandb": {"enable": false}
+}
