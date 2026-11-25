@@ -27,17 +27,30 @@ checkouts provide the MJCF, meshes, and Python constants. The reference module
 provides camera geometry and the feature names. Reading the two Python
 constant modules executes their top-level code. [Input provenance](provenance.md)
 
-Both collectors sample a quintic reference at the 30 Hz recording rate. The
-reference carries velocity through compatible motion waypoints and settles at
-grasp and release. Its per-axis limits are 0.90 rad/s and 2.3 rad/s² for the arm,
-and 1.45 rad/s and 4.7 rad/s² for the commanded jaw opening. Use the trace's
-`state` to measure the simulator's response. The five-finger skin follows the
-gripper base and flexes from the same measured opening used for
-`observation.state` in the current camera frame.
+Both collectors record state, action and camera frames at 30 Hz. MuJoCo steps
+physics at 1,200 Hz and Isaac Sim at 120 Hz. The upstream single-arm task sets
+its robot sample and action rate to 100 Hz and defines the camera mode
+separately. [Upstream task configuration](../upstream/flash-aloha/src/config/tasks/single_arm.yaml)
+
+The quintic trajectory starts with the tool at 0.480 m and returns to an
+elevated pose at 0.465 m after release. The two targets differ by 35 mm and
+about 8.5 degrees. The default `table_high` camera is at world Z = 0.98 m
+with a 43-degree vertical field of view. The trajectory carries velocity through
+compatible waypoints and uses nominal 0.10-second dwells around grasping.
+The last 0.10 seconds capture the simulator settling at the elevated finish.
+Its per-axis limits are 2.05 rad/s and 8.0 rad/s² for the arm, and 3.40 rad/s
+and 17.0 rad/s² for the commanded jaw opening.
+
+Use the trace's `state` and `tool_pose` to measure simulated motion. Each
+`tool_pose` row contains the gripper base position in metres and its world
+quaternion in WXYZ order. The five-finger skin uses the opening written into
+`observation.state` for the same camera frame. The view hides the overlapping
+orange end-effector reference mesh and the TCP marker.
 
 ## 2. Collect a MuJoCo pilot
 
-Start with one episode per split. Headless rendering defaults to EGL.
+Both collectors default to one episode per split for exploration. MuJoCo
+headless rendering defaults to EGL.
 
 ```bash
 python scripts/collect_flash_aloha_sim.py collect --train 1 --test 1 --seed 1123 \
@@ -84,7 +97,8 @@ recordings across separate runs, use `isaac-recover` with the original
 directory. Inspect `attempts.jsonl` for measured opening, jaw contact forces,
 and failures. Isaac requires both jaws to contact the cube before lifting
 and both to open and lose contact before retreating. Each check must hold for
-three frames. The arm can wait up to 1.2 seconds after the nominal phase.
+three frames. The raised trajectory allows up to 0.20 seconds of extra waiting
+after the nominal phase.
 The grasp height candidates default to `8 10 6 12 4 14` mm above the original IK
 target. The release target is 10 mm higher to let the jaws open above the plate.
 Adjust these with `--isaac-grasp-height-offset-mm` and
