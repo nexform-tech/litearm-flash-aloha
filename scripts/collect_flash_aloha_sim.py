@@ -23,12 +23,15 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from occlusion_masking.simulation_hand import HAND_PROFILE, SKIN_RGB, WRIST_ANCHOR, hand_faces, hand_surface
-from occlusion_masking.simulation_trajectory import TRAJECTORY_PROFILE, sample_trajectory
+from occlusion_masking.simulation_trajectory import (
+    APPROACH_PHASES, PHASES, TRAJECTORY_PROFILE, grasp_contact_checks, sample_trajectory,
+)
 
 SIM_PROJECT = ROOT.parent / "litearm-vla-sim"
 REFERENCE_CONTRACT = ROOT.parent / "lerobot_robot_litearm/src/lerobot_robot_litearm/_hardware/contract.py"
 SUBSTEPS = 40
 CUBE_HALF = 0.012
+PRECLOSE_OPENING = 0.55
 TASK = "Pick up the small red cube and place it on the green plate."
 X_BOUNDS = (0.235, 0.365)
 Y_BOUNDS = (-0.090, 0.047)
@@ -167,10 +170,16 @@ def start_and_finish_joints(model: mujoco.MjModel) -> tuple[np.ndarray, np.ndarr
 
 
 def task_waypoints(model, scene, finish):
-    """Use the upstream contact waypoints and lift to the elevated finish after release."""
+    """Reuse the contact waypoints with partial closure on the descent."""
     from litearm_vla_sim.episode import plan_waypoints
 
     waypoints = plan_waypoints(model, scene)
+    # At this opening the simulated pads are about 49 mm apart. A 24 mm
+    # cube projects to at most 34 mm across them for a horizontal rotation.
+    for phase in ("descend", "settle"):
+        index = PHASES.index(phase)
+        duration, joints, _ = waypoints[index]
+        waypoints[index] = (duration, joints, PRECLOSE_OPENING)
     duration, _, opening = waypoints[-2]
     return [*waypoints[:-2], (duration, finish, opening)]
 
@@ -187,6 +196,8 @@ def rollout(model: mujoco.MjModel, x: float, y: float, yaw_deg: float,
     sim.command(start, 1.0)
     tool = sim.data.body("grip_base_link")
     object_addr = int(model.joint("object_free").qposadr[0])
+    cube_geom = model.geom("object_geom").id
+    pads = [model.geom(f"grip_finger_{side}_col_pad").id for side in ("right", "left")]
     xyz = (x, y, TABLE_TOP_Z + CUBE_HALF)
     yaw = np.deg2rad(yaw_deg)
     sim.data.qpos[object_addr:object_addr + 7] = (*xyz, np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2))
@@ -200,35 +211,45 @@ def rollout(model: mujoco.MjModel, x: float, y: float, yaw_deg: float,
     waypoints = task_waypoints(model, replace(scene, plate_pos=planned_plate), finish)
     q0, g0, *_ = sim.read()
     actions, phases = sample_trajectory(q0, g0, waypoints, contract.fps, contract.gripper_span_rad)
-    qpos, states, tool_poses = [], [], []
+    qpos, states, tool_poses, contacts = [], [], [], []
     for action in actions:
         q, grip, *_ = sim.read()
         qpos.append(sim.data.qpos.copy())
         states.append([*q, grip * contract.gripper_span_rad])
         mujoco.mj_kinematics(model, sim.data)
         tool_poses.append(np.r_[tool.xpos, tool.xquat])
+        touching_cube = set()
+        for pair in sim.data.contact:
+            first, second = int(pair.geom1), int(pair.geom2)
+            if pair.efc_address >= 0 and cube_geom in (first, second):
+                touching_cube.add(second if first == cube_geom else first)
+        contacts.append([pad in touching_cube for pad in pads])
         sim.command(action[:7], action[7] / contract.gripper_span_rad)
         for _ in range(SUBSTEPS):
             sim._step_once()
     poses = np.asarray(qpos)
     obj = poses[:, object_addr:object_addr + 3]
     end = sim.object_position()
-    before_grasp = obj[phases == "settle"]
+    jaw_contact = np.asarray(contacts, dtype=bool)
+    grasp_checks = grasp_contact_checks(phases, jaw_contact)
+    before_grasp = obj[np.isin(phases, APPROACH_PHASES)]
     pre_grasp = float(np.linalg.norm(before_grasp - obj[0], axis=1).max())
     lift = float(obj[:, 2].max() - obj[0, 2])
     drift = float(np.linalg.norm(obj[-15:] - end, axis=1).max())
-    pair = {model.geom("object_geom").id, model.geom("plate").id}
+    pair = {cube_geom, model.geom("plate").id}
     contact = any({int(item.geom1), int(item.geom2)} == pair for item in sim.data.contact)
     xy_error = float(np.linalg.norm(end[:2] - plate[:2]))
     z_error = float(abs(end[2] - (plate[2] + PLATE_THICKNESS + CUBE_HALF)))
     success = (contact and pre_grasp < 0.002 and lift >= 0.025 and drift < 0.003
                and xy_error < PLATE_HALF - np.sqrt(2) * CUBE_HALF - 0.003 and z_error < 0.0035
                and np.isfinite(poses).all() and np.isfinite(actions).all())
+    success = success and not grasp_checks["jaw_contact_before_close"] and grasp_checks["both_jaws_at_lift"]
     quality = {"success": bool(success), "plate_contact": contact, "pre_grasp_m": pre_grasp,
                "lift_m": lift, "final_drift_m": drift, "place_xy_error_m": xy_error,
-               "place_z_error_m": z_error, "final_xyz_m": end.tolist(), "frames": len(poses)}
+               "place_z_error_m": z_error, "final_xyz_m": end.tolist(), "frames": len(poses), **grasp_checks}
     return {"qpos": poses, "state": np.asarray(states, dtype=np.float32),
-            "action": actions.astype(np.float32), "phase": phases, "tool_pose": np.asarray(tool_poses)}, quality
+            "action": actions.astype(np.float32), "phase": phases, "tool_pose": np.asarray(tool_poses),
+            "jaw_contact": jaw_contact}, quality
 
 
 class Replay:
@@ -513,6 +534,7 @@ def plan_for_isaac(model: mujoco.MjModel, run: Path, args, contract: CollectionC
     write_json(run / "plans.json", {
         "control_source": "scripted_ik_absolute_joint_targets", "seed": args.seed,
         "trajectory_profile": TRAJECTORY_PROFILE, "release_height_delta_m": args.isaac_release_height_mm / 1000.0,
+        "preclose_opening": PRECLOSE_OPENING,
         "tool_targets": TOOL_TARGETS,
         "max_gate_extra_wait_s": 0.20,
         "start_manifest": str(args.start_manifest) if args.start_manifest else None,
@@ -599,12 +621,14 @@ def collect(replay: Replay, run: Path, args, contract: CollectionContract) -> No
                "reference_contract": str(contract.reference_contract),
                "control_source": "scripted_ik_absolute_joint_targets",
                "trajectory_profile": TRAJECTORY_PROFILE,
+               "preclose_opening": PRECLOSE_OPENING,
                "tool_targets": TOOL_TARGETS,
                "hand_profile": HAND_PROFILE if args.operator == "rear" else None,
                "start_manifest": str(args.start_manifest) if args.start_manifest else None,
                "gripper": {"closed_rad": 0.0, "sim_full_open_rad": contract.gripper_span_rad, "source": str(contract.gripper_constants)},
                "bounds_m": {"x": X_BOUNDS, "y": Y_BOUNDS}, "grid_xy": [NX, NY], "splits": splits,
-               "success_check": "plate contact, lift >=25 mm, pregrasp displacement <2 mm, final drift <3 mm and pose within plate",
+               "success_check": "contact-free approach, bilateral grasp at lift onset, plate contact, lift >=25 mm, "
+                                "pregrasp displacement <2 mm, final drift <3 mm and pose within plate",
                "total_frames": writer.meta.total_frames, "episodes": records}
     write_json(run / "collection.json", summary)
     write_json(target / "meta" / "flash_aloha_simulation.json", {key: value for key, value in summary.items()

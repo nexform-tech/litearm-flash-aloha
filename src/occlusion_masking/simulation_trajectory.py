@@ -5,11 +5,21 @@ import numpy as np
 
 
 PHASES = ("hover", "descend", "settle", "close", "hold", "lift", "carry", "lower", "open", "retreat")
-PHASE_DURATIONS_S = (0.60, 0.40, 0.10, 0.56, 0.10, 0.41, 0.61, 0.40, 0.56, 0.60)
-TRAJECTORY_PROFILE = "raised_quintic_v3"
+APPROACH_PHASES = ("hover", "descend", "settle")
+PHASE_DURATIONS_S = (0.60, 0.40, 0.04, 0.32, 0.10, 0.41, 0.61, 0.40, 0.56, 0.60)
+TRAJECTORY_PROFILE = "preclose_quintic_v4"
 MAX_SPEED_RAD_S = np.array([2.05] * 7 + [3.40])
 MAX_ACCEL_RAD_S2 = np.array([8.0] * 7 + [17.0])
 FINISH_SETTLE_S = 0.10
+
+
+def grasp_contact_checks(phases: np.ndarray, jaw_contact: np.ndarray) -> dict[str, bool]:
+    """Evaluate jaw contact from observations recorded before each command."""
+    lift = np.flatnonzero(phases == "lift")
+    return {
+        "jaw_contact_before_close": bool(jaw_contact[np.isin(phases, APPROACH_PHASES)].any()),
+        "both_jaws_at_lift": bool(lift.size and jaw_contact[lift[0]].all()),
+    }
 
 
 def sample_trajectory(
