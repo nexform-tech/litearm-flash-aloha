@@ -1,0 +1,3 @@
+[submodule "flash-aloha"]
+	path = upstream/flash-aloha
+	url = https://github.com/JohnYao93/flash-aloha.git

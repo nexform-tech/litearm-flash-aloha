@@ -30,6 +30,7 @@ PY
 
 - 检查、预览和导出已有数据集。 [遮罩指南](docs/masking.zh-CN.md)
 - 使用 MuJoCo 或 Isaac Sim 生成小红方块抓放数据。 [仿真指南](docs/simulation.zh-CN.md)
+- 本地训练 LeRobot 策略并在 MuJoCo 验证 ACT 权重。 [ACT 工作流](docs/act-workflow.zh-CN.md)
 - 查看 RGB 与控制数据合同。 [架构](docs/architecture.zh-CN.md)
 - 查阅回归命令与归档结果。 [验证](docs/validation.zh-CN.md)
 - 查阅项目来源与上游许可。 [来源](docs/provenance.zh-CN.md)

@@ -8,6 +8,7 @@
 
 ## Layout and verification
 
+- Keep upstream Flash ALOHA in the pinned `upstream/flash-aloha` Git submodule. Use the upstream checkout for reference and its own environment for upstream tools. Keep local adaptations under `src/` and `scripts/`.
 - Use `src/occlusion_masking/` for Python code, `configs/` for local mask examples and simulated calibration, `scripts/` for host entry points, `isaac/` for rendering and Isaac-related workflows, and `tests/` for CPU regression tests. Use snake_case for Python files and identifiers. Keep operator-facing docs in English and Simplified Chinese pairs under `docs/`.
 - Run `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q -p no:cacheprovider`. Install the `lerobot` extra to enable the native read-back test. Use `nexform`'s `docs-audit.sh` and `standards.sh audit` to check the repository. Run a headless camera and physics pilot before starting a large simulation batch.
 - Keep archived inputs and external robot assets read-only. Use a fresh directory under `data/` or a path outside the checkout for generated datasets, video, logs, intermediate files, checkpoints, and failed attempts. Keep temporary probes under `/tmp`. Confirm before removing archived or user data.

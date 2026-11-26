@@ -34,9 +34,11 @@ separately. [Upstream task configuration](../upstream/flash-aloha/src/config/tas
 
 The quintic trajectory starts with the tool at 0.480 m and returns to an
 elevated pose at 0.465 m after release. The two targets differ by 35 mm and
-about 8.5 degrees. The default `table_high` camera is at world Z = 0.98 m
-with a 43-degree vertical field of view. The trajectory carries velocity through
-compatible waypoints and uses nominal 0.10-second dwells around grasping.
+about 8.5 degrees. The default `table_outward` camera is at world Z = 0.98 m
+with a 39-degree vertical field of view. Its optical axis points about
+10 degrees farther away from the arm base than `table_high`. The trajectory
+carries velocity through compatible waypoints and uses nominal 0.10-second
+dwells around grasping.
 The last 0.10 seconds capture the simulator settling at the elevated finish.
 Its per-axis limits are 2.05 rad/s and 8.0 rad/s² for the arm, and 3.40 rad/s
 and 17.0 rad/s² for the commanded jaw opening.

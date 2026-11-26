@@ -1,0 +1,11 @@
+{
+  "max_steps": 240,
+  "execute_steps": 16,
+  "stable_frames": 15,
+  "min_lift_m": 0.025,
+  "max_cube_drift_m": 0.003,
+  "plate_edge_margin_m": 0.003,
+  "plate_z_tolerance_m": 0.0035,
+  "retreat_z_m": 0.38,
+  "retreat_open_fraction": 0.75
+}
