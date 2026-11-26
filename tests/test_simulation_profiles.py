@@ -5,6 +5,7 @@ from occlusion_masking.simulation_trajectory import (
     MAX_ACCEL_RAD_S2,
     MAX_SPEED_RAD_S,
     PHASES,
+    grasp_contact_checks,
     sample_trajectory,
 )
 
@@ -14,7 +15,7 @@ def test_retiming_blends_motion_within_bounds_and_keeps_contact_dwells():
     span = 1.14
     initial = np.zeros(7)
     arm_targets = [0.30, 0.60, 0.60, 0.60, 0.60, 0.67, 0.89, 1.0, 1.0, 1.15]
-    openings = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
+    openings = [1.0, 0.55, 0.55, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
     joints = np.column_stack((arm_targets, np.zeros((len(PHASES), 6))))
     waypoints = [(0.2, q, opening) for q, opening in zip(joints, openings, strict=True)]
     actions, phases = sample_trajectory(initial, 1.0, waypoints, fps, span, (0.2,) * len(PHASES))
@@ -31,8 +32,28 @@ def test_retiming_blends_motion_within_bounds_and_keeps_contact_dwells():
         assert np.all((min(previous_q, target_q) <= samples[:, 0]) & (samples[:, 0] <= max(previous_q, target_q)))
     boundary = np.flatnonzero(phases == "descend")[0]
     assert (actions[boundary + 1, 0] - actions[boundary - 1, 0]) * fps / 2 > 0.20
+    assert np.all(actions[phases == "hover", 7] == span)
+    approach = actions[np.isin(phases, ("descend", "settle")), 7]
+    assert 0.55 * span <= approach.min() <= approach.max() < span
+    assert np.all(np.diff(approach) <= 0)
     assert np.all(actions[np.isin(phases, ("settle", "close", "hold")), 0] == 0.60)
     assert np.all(actions[phases == "open", 0] == 1.0)
+
+
+def test_grasp_contact_requires_clear_approach_and_both_jaws_at_start_of_lift():
+    phases = np.array(["hover", "descend", "settle", "close", "hold", "lift", "lift"])
+    jaw_contact = np.array([[False, False]] * 3 + [[True, False]] + [[True, True]] * 3)
+    assert grasp_contact_checks(phases, jaw_contact) == {
+        "jaw_contact_before_close": False,
+        "both_jaws_at_lift": True,
+    }
+    jaw_contact[1, 0] = True
+    jaw_contact[5, 1] = False
+    assert grasp_contact_checks(phases, jaw_contact) == {
+        "jaw_contact_before_close": True,
+        "both_jaws_at_lift": False,
+    }
+    assert not grasp_contact_checks(phases[:5], jaw_contact[:5])["both_jaws_at_lift"]
 
 
 def test_hand_topology_and_wrist_remain_stable_while_digits_flex():

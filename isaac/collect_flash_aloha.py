@@ -19,6 +19,7 @@ import numpy as np
 from isaacsim.core.simulation_manager import SimulationManager
 from operator_proxy import OperatorProxy, _set_pose, bind, make_material
 from occlusion_masking.simulation_hand import HAND_PROFILE
+from occlusion_masking.simulation_trajectory import APPROACH_PHASES, grasp_contact_checks
 from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
 
 CUBE = "/World/FlashSmallRedCube"
@@ -27,6 +28,7 @@ PLATE = f"{GEOMETRY}/plate"
 PHYSICS_FPS = 120
 VISUAL_PHASES = ("hover", "descend", "close", "hold", "carry", "open", "retreat", "home")
 FINGERS = [f"{GRIP}/grip_finger_{side}" for side in ("right", "left")]
+JAW_DRIVE_DAMPING_N_S_PER_M = 18.0
 CONTACT_MIN_N = 0.03
 GATE_STABLE_FRAMES = 3
 GATE_TIMEOUT_S = 1.2
@@ -130,8 +132,8 @@ def video_writers(output, width, height, fps, enabled):
             raise RuntimeError(f"FFmpeg could not write synchronized videos: {results}")
 
 
-def classify_path(before, poses, end, phases) -> dict:
-    baseline = float(np.linalg.norm(poses[phases == "settle"][:, :3] - before, axis=1).max())
+def classify_path(before, poses, end, phases, approach_phases=("settle",)) -> dict:
+    baseline = float(np.linalg.norm(poses[np.isin(phases, approach_phases), :3] - before, axis=1).max())
     lift = float(poses[:, 2].max() - before[2])
     drift = float(np.linalg.norm(poses[-15:, :3] - end, axis=1).max())
     xy = float(np.linalg.norm(end[:2] - [0.30, 0.15]))
@@ -171,7 +173,7 @@ def pull_image(sensor, width, height) -> np.ndarray:
 
 
 def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial, reset, output, probe_index,
-            physics_only=False):
+            physics_only=False, clean=False):
     x, y, z, yaw = reset
     joints = np.r_[initial, 0.0, 0.0]
     robot.set_dof_positions(joints)
@@ -193,6 +195,7 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
                 desired_frames[name] = int(indices[len(indices) // 2])
     state_rows, object_rows, probe_rows, action_rows, phase_rows = [], [], [], [], []
     tool_rows = []
+    contact_rows = []
     gate_status = {}
     active_gate = None
     stable_frames = extra_frames = 0
@@ -201,6 +204,7 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
     fps = plan["fps"]
     gripper_span = plan["gripper_span_rad"]
     gate_phases = {"hold": "grasp", "open": "release"} if "trajectory_profile" in plan else {}
+    preclose = "preclose_opening" in plan
     max_wait_frames = round(plan.get("max_gate_extra_wait_s", GATE_TIMEOUT_S) * fps)
     with video_writers(output, width, height, plan["fps"], enabled=probe_index is None and not physics_only) as videos:
         index = 0
@@ -220,9 +224,12 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
             gate = gate_phases.get(phase)
             if gate != active_gate:
                 active_gate, stable_frames, extra_frames = gate, 0, 0
-            if gate:
+            if gate or preclose:
                 forces = cube.get_contact_force_matrix(dt=1 / PHYSICS_FPS).numpy()[0]
                 contact_n = np.linalg.norm(forces, axis=1)
+            if preclose:
+                contact_rows.append(contact_n >= CONTACT_MIN_N)
+            if gate:
                 if gate == "grasp":
                     ready = jaw_opening.max() <= 0.48 and contact_n.min() >= CONTACT_MIN_N
                 else:
@@ -232,9 +239,13 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
             if capture:
                 operator.set_gripper_pose(*grip_pose, openness)
                 if videos:
+                    if clean:
+                        operator.set_visible(False)
                     rep.orchestrator.step(delta_time=0.0, rt_subframes=1, pause_timeline=False)
                     for name, writer in videos.items():
                         writer.write(pull_image(sensors[name], width, height).tobytes())
+                    if clean:
+                        operator.set_visible(True)
                 else:
                     probe_rows.extend(capture_probe(sensors, output, probe_index, phase, operator, resolution))
                 after_render = robot.get_dof_positions().numpy()[0]
@@ -255,7 +266,14 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
     poses = np.asarray(object_rows)
     end = cube.get_world_poses()[0].numpy()[0]
     phases = np.asarray(phase_rows)
-    quality = classify_path(before, poses, end, phases)
+    quality = classify_path(before, poses, end, phases, APPROACH_PHASES if preclose else ("settle",))
+    trace_fields = {}
+    if preclose:
+        jaw_contact = np.asarray(contact_rows, dtype=bool)
+        grasp = grasp_contact_checks(phases, jaw_contact)
+        quality.update(grasp)
+        quality["success"] &= not grasp["jaw_contact_before_close"] and grasp["both_jaws_at_lift"]
+        trace_fields["jaw_contact"] = jaw_contact
     if gate_phases:
         quality["gripper_gates"] = gate_status
         if timeout:
@@ -265,7 +283,7 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
         quality["success"] = False
     np.savez_compressed(output / "trajectory.npz", state=np.asarray(state_rows, dtype=np.float32),
                         action=np.asarray(action_rows, dtype=np.float32), phase=phases, object_pose=poses,
-                        tool_pose=np.asarray(tool_rows))
+                        tool_pose=np.asarray(tool_rows), **trace_fields)
     if probe_rows:
         write_json(output / "camera_rows.json", probe_rows)
     return quality
@@ -279,6 +297,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--probe", action="store_true")
     mode.add_argument("--physics-only", action="store_true")
+    parser.add_argument("--clean", action="store_true",
+                        help="hide the operator proxy while recording the video stream")
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     usd = args.usd.expanduser().resolve()
@@ -294,6 +314,10 @@ def main():
     expected = [f"joint{i}" for i in range(1, 8)]
     if list(robot.dof_names[:7]) != expected or len(robot.dof_names) != 9:
         raise ValueError(f"unexpected articulation DOFs {robot.dof_names}")
+    if "preclose_opening" in plan:
+        # The authored jaw drives overshoot and reopen at the partial-opening knot.
+        robot.set_dof_gains(dampings=JAW_DRIVE_DAMPING_N_S_PER_M, dof_indices=[7, 8], update_default_gains=False)
+        plan["jaw_drive_damping_n_s_per_m"] = JAW_DRIVE_DAMPING_N_S_PER_M
     width, height = plan["frame_size_wh"]
     write_json(args.out / "cameras.json", {
         name: {"K": camera_intrinsics(stage.GetPrimAtPath(path), width, height)[0].tolist(),
@@ -328,7 +352,7 @@ def main():
                         recorded_video = quality["success"]
                         if recorded_video:
                             quality = execute(robot, cube, grip, sensors, operator, plan, action, phase,
-                                              stored["initial"], reset, output, None)
+                                              stored["initial"], reset, output, None, clean=args.clean)
                     record = {**row, **quality, "attempt": attempt, "source": output.name,
                               "recorded_video": recorded_video, "start_xyz_m": reset[:3].tolist(),
                               "yaw_deg": float(reset[3]),
@@ -341,7 +365,7 @@ def main():
             print(f"finished {index}/{count}, accepted={len(records)}, seconds={perf_counter() - started:.1f}",
                   flush=True)
     manifest = {**plan, "episodes": records, "requested": count, "physics_fps": PHYSICS_FPS, "probe": args.probe,
-                "physics_only": args.physics_only,
+                "physics_only": args.physics_only, "clean": args.clean,
                 "hand_profile": None if args.physics_only else HAND_PROFILE,
                 "evidence_kind": "isaac_sim_physx_scripted" if args.physics_only else "isaac_sim_physx_scripted_with_rtx"}
     write_json(args.out / "recording.json", manifest)
