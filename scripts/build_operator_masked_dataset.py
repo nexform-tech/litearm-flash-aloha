@@ -27,12 +27,11 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 SIM_PROJECT = ROOT.parent / "litearm-vla-sim"
-sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(SIM_PROJECT / "src"))
 sys.path.insert(0, str(ROOT.parent / "mujoco_sim_system/src"))
 
-from collect_flash_aloha_sim import (  # noqa: E402
+from occlusion_masking.simulation.mujoco import (  # noqa: E402
     CollectionContract, OPERATOR_GROUP, Replay, build_scene,
 )
 
@@ -114,7 +113,7 @@ def build(args: argparse.Namespace) -> None:
     front_key, wrist_key = "observation.images.front", "observation.images.wrist"
     transform = None
     if args.mask_config is not None:
-        from occlusion_masking.lerobot_workflow import FlashTransform
+        from occlusion_masking.masking import FlashTransform
 
         transform = FlashTransform(
             args.mask_config.resolve(), args.mask_strategy,

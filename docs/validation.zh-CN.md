@@ -1,14 +1,93 @@
 [English](validation.md) | 简体中文
 
-这些检查覆盖确定性遮罩、原生 LeRobot v3 写入与回读，以及仿真物理和渲染。安装
-`test` 和 `lerobot` 扩展后，从仓库根目录运行 CPU 测试。
+用本指南验证 LiteArm Flash ALOHA 的改动，并查找遮罩、LeRobot v3 和仿真的实测结果。
+安装 `test` 和 `lerobot` 扩展后，从仓库根目录运行 CPU 测试。
 
 ```bash
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
   OMP_NUM_THREADS=2 python -m pytest -q -p no:cacheprovider
 ```
 
-## 仓库拆分验证
+## 模块拆分验证
+
+Issue #17 的轻量验证使用 Python 3.10.22、LeRobot 0.4.4 和 MuJoCo 3.15.0，覆盖
+模块边界，以及一次小规模的 MuJoCo 数采、训练和推理入口验证。
+[实测记录](evidence/module_split_smoke.json)
+
+| 检查项 | 实测结果 |
+| --- | --- |
+| CPU 回归与命令行入口 | 43 项测试通过，覆盖原生 LeRobot 导出与遮罩。12 个现有主机侧命令成功返回 `--help`。 |
+| MuJoCo 无界面新采与回读 | 训练、留出各一个回合，位于不同网格。每路相机 297 帧，分辨率 640 × 480，帧率 30 Hz。校验器将状态和动作逐行与轨迹比对，视频 PTS 误差为零。 |
+| ACT 训练 | 使用试采中训练组的 148 帧在 CPU 完成一步优化。新 checkpoint 及两个处理器均成功加载。 |
+| ACT 闭环冒烟 | 已归档的 checkpoint 在留出回合 36 查询两次，执行两步动作。闭环达到两步上限后停止。 |
+| SmolVLA 推理 | 使用归档中的一条 MuJoCo 观测在 CPU 推理一次，得到数值有限的 `50 × 8` 动作块。 |
+| Isaac Sim | 从归档的训练和留出回合各抽样一个，回读双摄及其对齐的状态和动作。静态检查了改动后的 SDK 入口。此次改动的 Isaac 新采集与闭环仍待验证。 |
+
+## 复跑 MuJoCo 和 ACT 冒烟
+
+在仓库根目录的同一个 Bash 会话中依次运行以下各节。激活安装了 `lerobot` 和 `sim`
+扩展的主机环境，确认已提供 `jq` 和支持 `libx264` 的 FFmpeg。示例使用参考工作站的
+外向相机数据及已归档的 ACT checkpoint。将 `ARM_ROOT` 和 `GRIPPER_ROOT` 指向你的本地
+资产仓库。[仿真输入](simulation.zh-CN.md)
+
+### 1. 每个分组采集一个回合
+
+```bash
+CASE="$PWD/data/act/mujoco_outward_20261125/mujoco"
+ARM_ROOT="${ARM_ROOT:-$PWD/../../sim/mujoco_sim_system}"
+GRIPPER_ROOT="${GRIPPER_ROOT:-$PWD/../../litearm-PhyAgentOS/upstream/litegrip-mujoco}"
+RUN=$(mktemp -d /tmp/litearm-module-check.XXXXXXXX)
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
+
+python scripts/collect_flash_aloha_sim.py collect \
+  --train 1 --test 1 --seed 1123 --camera table_outward --operator none \
+  --start-manifest "$CASE/collection.json" --arm-root "$ARM_ROOT" \
+  --gripper-root "$GRIPPER_ROOT" --out "$RUN/mujoco"
+python scripts/verify_flash_aloha_data.py verify --run "$RUN/mujoco"
+```
+
+查看 `$RUN/mujoco` 下的 `dataset_validation.json`。训练和留出各应有一个网格，两路
+相机的解码帧数均应等于 `frames`。校验器还会核对数据行和轨迹，并要求视频 PTS 误差
+不超过 1 ms。如果所选网格的尝试全部失败，检查 `attempts.jsonl`。
+
+### 2. 在 CPU 完成一步训练并保存 checkpoint
+
+```bash
+jq '.policy.device = "cpu" | .policy.pretrained_backbone_weights = null
+    | .dataset.video_backend = "pyav" | .batch_size = 1
+    | .num_workers = 0 | .save_freq = 1' \
+  configs/act_mujoco_train.json > "$RUN/act_train_config.json"
+
+CUDA_VISIBLE_DEVICES='' python scripts/train_lerobot_policy.py train \
+  --dataset-root "$RUN/mujoco/lerobot_v3" --split train --steps 1 \
+  --config "$RUN/act_train_config.json" --out "$RUN/act_train"
+jq -r '.checkpoint' "$RUN/act_train/artifacts.json"
+```
+
+此运行在本地初始化骨干网络，验证训练和保存流程。打印的 checkpoint 路径相对于
+`$RUN/act_train`。在 `train.log` 和 `train_metrics.csv` 中查看优化器的更新记录。
+完整训练配方见 ACT 指南。[ACT 工作流](act-workflow.zh-CN.md)
+
+### 3. 用已归档的 ACT checkpoint 执行两步控制
+
+```bash
+BASELINE="$PWD/data/runs/act_train_rollout_20261125"
+jq '.max_steps = 2 | .stable_frames = 2 | .execute_steps = 1' \
+  configs/act_mujoco_rollout.json > "$RUN/act_rollout_config.json"
+
+CUDA_VISIBLE_DEVICES='' python scripts/eval_act_mujoco.py \
+  --collection "$CASE/collection.json" --episode 36 \
+  --checkpoint "$BASELINE/train/checkpoints/002400/pretrained_model" \
+  --arm-root "$ARM_ROOT" --gripper-root "$GRIPPER_ROOT" --device cpu \
+  --config "$RUN/act_rollout_config.json" --out "$RUN/act_rollout"
+jq '{steps, queries, stop_reason, success}' "$RUN/act_rollout/result.json"
+```
+
+预期执行两步、查询两次，`stop_reason` 为 `maximum_steps`。冒烟在两步时停止，记录的
+`success` 为 `false`。验证抓放完成时使用完整闭环配置。Isaac 新采和 SmolVLA 评测可按
+对应指南运行。[仿真流程](simulation.zh-CN.md) [SmolVLA 评测](mask-ablation.zh-CN.md)
+
+## 早期仓库拆分验证
 
 - 在 Ubuntu 22.04、Python 3.10 和 LeRobot 0.4.4 上通过 40 项 CPU 测试。原生
   回读跨两个回合检查源文件哈希，以及导出的时间戳、帧索引、任务、状态和动作值。

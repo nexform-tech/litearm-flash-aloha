@@ -1,7 +1,7 @@
 English | [简体中文](index.zh-CN.md)
 
-This index helps LiteArm Flash ALOHA users find installation, dataset processing,
-simulation, and policy training workflows.
+Start here to find the environment, commands, and interfaces for a LiteArm
+Flash ALOHA workflow, from simulation collection to policy inference.
 
 | Task | Guide |
 | --- | --- |
@@ -10,6 +10,6 @@ simulation, and policy training workflows.
 | Generate or inspect simulated data | [Simulation](simulation.md) |
 | Train a local policy and run ACT in MuJoCo | [ACT workflow](act-workflow.md) |
 | Compare operator masking with a SmolVLA 2 x 2 ablation | [Mask ablation report](mask-ablation.md) |
-| Integrate the shared RGB transform | [Architecture](architecture.md) |
-| Review validation and archived evidence | [Validation](validation.md) |
+| Find the six modules, the data fields and units, and the inference process boundaries | [Architecture](architecture.md) |
+| Repeat the two-episode MuJoCo and ACT smoke checks or review archived results | [Validation](validation.md) |
 | Identify external sources and licenses | [Provenance](provenance.md) |

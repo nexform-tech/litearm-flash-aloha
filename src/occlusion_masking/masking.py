@@ -24,7 +24,10 @@ from typing import Any, Iterable, Mapping, Sequence
 import cv2
 import numpy as np
 
+from .flash_aloha import FlashAlohaMasker, load_masking_config
 from .geometry import Camera
+
+LITEARM_JOINTS = tuple(f"joint{index}.pos" for index in range(1, 8))
 
 
 # --------------------------------------------------------------------------- #
@@ -241,3 +244,74 @@ class Masker:
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
         return {"strategy": self.strategy_name, "sha256": digest}
+
+
+class FlashTransform:
+    """Share one named-state to RGB transform between data export and deployment."""
+
+    def __init__(self, config: Path, strategy: str, sizes: dict, state_names: list[str],
+                 joint_unit: str | None):
+        document = load_masking_config(config)
+        if strategy not in document["strategies"]:
+            raise ValueError(f"strategy {strategy!r} is missing from {config}")
+        operations = document["strategies"][strategy]
+        setup = document.get("calibration")
+        aliases = {}
+        if setup is not None:
+            aliases = {
+                "overhead": setup["overhead_camera"]["name"],
+                "wrist": next(iter(setup["arms"].values()))["wrist_camera"],
+            }
+        self.sizes = {}
+        projected = any("project" in operation for operation in operations)
+        for operation in operations:
+            kind, spec = next(iter(operation.items()))
+            if kind in ("zero", "blank"):
+                raise ValueError(f"{kind} is an ablation; use a strategy with region/project operations")
+            if kind == "project" and spec["arm"] == "other":
+                continue
+            camera = aliases.get(spec["camera"], spec["camera"])
+            if camera not in sizes:
+                raise ValueError(f"strategy camera {camera!r} is missing from the dataset")
+            if kind == "project" and sizes[camera] != tuple(setup["image_size"]):
+                raise ValueError(f"{camera}: projection requires the calibrated image size {setup['image_size']}")
+            self.sizes[camera] = sizes[camera]
+        if not self.sizes:
+            raise ValueError("the strategy has no active mask operation for this single arm")
+        self.joint_unit = joint_unit if projected else None
+        self.joint_indices = ()
+        self.state_names = tuple(state_names) if projected else ()
+        if projected:
+            if joint_unit not in ("rad", "deg") or setup.get("joints_per_arm", 7) != 7:
+                raise ValueError("for projection provide --joint-unit rad|deg and a seven-joint model")
+            if any(self.state_names.count(name) != 1 for name in LITEARM_JOINTS):
+                raise ValueError(f"observation.state must name each of {LITEARM_JOINTS} once")
+            self.joint_indices = tuple(self.state_names.index(name) for name in LITEARM_JOINTS)
+        self.masker = FlashAlohaMasker(strategy, config, calibrate=projected)
+        if projected and self.masker.arm.joints_per_arm != len(LITEARM_JOINTS):
+            raise ValueError("the configured MJCF does not match the LiteArm joint count")
+
+    def contract(self) -> dict:
+        return {
+            "masker": self.masker.contract(), "camera_sizes": {k: list(v) for k, v in self.sizes.items()},
+            "joint_unit": self.joint_unit, "state_names": list(self.state_names),
+            "fk_joint_names": list(LITEARM_JOINTS) if self.joint_indices else [],
+        }
+
+    def __call__(self, images: dict[str, np.ndarray], state) -> dict[str, np.ndarray]:
+        selected = {camera: images[camera] for camera in self.sizes}
+        for camera, (width, height) in self.sizes.items():
+            if selected[camera].dtype != np.uint8 or selected[camera].shape != (height, width, 3):
+                raise ValueError(f"{camera}: expected {width}x{height} uint8 RGB")
+        joints = np.empty(0)
+        if self.joint_indices:
+            state = np.asarray(state, dtype=np.float64)
+            if state.shape != (len(self.state_names),):
+                raise ValueError("state shape disagrees with the named observation.state schema")
+            joints = state[list(self.joint_indices)]
+            if not np.isfinite(joints).all():
+                raise ValueError("projection requires finite joint positions")
+            if self.joint_unit == "deg":
+                joints = np.deg2rad(joints)
+        masked, _ = self.masker.mask(selected, joints)
+        return {**images, **masked}

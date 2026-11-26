@@ -10,7 +10,7 @@ import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from occlusion_masking.simulation_hand import SKIN_RGB, WRIST_ANCHOR, hand_faces, hand_surface
+from occlusion_masking.simulation.hand import SKIN_RGB, WRIST_ANCHOR, hand_faces, hand_surface
 
 
 # --------------------------------------------------------------------------- #
