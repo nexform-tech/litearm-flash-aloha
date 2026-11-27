@@ -1,5 +1,6 @@
 import numpy as np
 
+from occlusion_masking.control.trajectory import sample_joint_path
 from occlusion_masking.simulation_hand import hand_faces, hand_surface
 from occlusion_masking.simulation_trajectory import (
     MAX_ACCEL_RAD_S2,
@@ -54,6 +55,19 @@ def test_grasp_contact_requires_clear_approach_and_both_jaws_at_start_of_lift():
         "both_jaws_at_lift": False,
     }
     assert not grasp_contact_checks(phases[:5], jaw_contact[:5])["both_jaws_at_lift"]
+
+
+def test_bus_table_path_blends_waypoints_with_channel_specific_limits():
+    rate_hz = 1000
+    knots = np.array([[0, 0], [0.16, 0.007], [0.32, 0.015], [0.49, 0.020]])
+    speed, accel = np.array([2.05, 0.05]), np.array([8.0, 0.18])
+    samples, counts = sample_joint_path(knots, (0.08, 0.08, 0.08), rate_hz, speed, accel)
+    target = np.vstack((knots[0], samples))
+    np.testing.assert_array_equal(target[np.cumsum(counts)], knots[1:])
+    assert np.all(np.abs(np.diff(target, axis=0)) * rate_hz <= speed)
+    assert np.all(np.abs(np.diff(target, n=2, axis=0)) * rate_hz**2 <= accel)
+    for boundary in np.cumsum(counts)[:-1]:
+        assert (target[boundary + 1, 0] - target[boundary - 1, 0]) * rate_hz / 2 > 0.2
 
 
 def test_hand_topology_and_wrist_remain_stable_while_digits_flex():
