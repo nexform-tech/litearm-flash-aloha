@@ -2,7 +2,8 @@ English | [简体中文](simulation.zh-CN.md)
 
 This guide runs the scripted LiteArm red-cube task and the paired occlusion
 rendering workflow. The collectors preserve traces, camera recordings, and the
-spatial train/test split so that each dataset can be audited.
+spatial train/test split so that each dataset can be audited. The last section
+describes the seeded MuJoCo bus-table scene for tableware clearing.
 
 ## 1. Prepare the simulation inputs
 
@@ -146,3 +147,84 @@ python isaac/verify_flash_aloha_parity.py --render "$RUN/paired" \
 Report operator coverage alongside retained task pixels. The renderer measures
 visibility under a fixed state. Physics collection evaluates lift, contact, and
 placement in the simulator. [Archived results](validation.md)
+
+## 5. Reset and run a bus-table pilot
+
+Run from the checkout root with the `sim` extra installed. Use the combined
+LiteArm and LiteGrip MJCF and a converted SimReady asset directory. The
+directory contains one `manifest.json` per asset and the referenced OBJ files.
+
+```bash
+mkdir -p data
+BUS_RUN=$(mktemp -d "$PWD/data/bus_table.XXXXXXXX")
+BUS_ASSETS="$PWD/data/bus_table_scene_20261127_rim/assets"
+python scripts/preview_bus_table_scene.py \
+  --asset-root "$BUS_ASSETS" --seed 13 --out "$BUS_RUN/reset"
+python scripts/run_bus_table_pilot.py \
+  --asset-root "$BUS_ASSETS" --seed 13 --video --out "$BUS_RUN/pilot"
+```
+
+`scene_montage.png` shows the four cameras. `preview.json` records the seed,
+accepted XY and yaw, basket pose, scaled dimensions, and starting `qpos`.
+The pilot writes `summary.json`, `trace.json`, and a 60 FPS video with
+`--video`. Pass `--object plate`, `--object bowl` or `--object mug` to test
+one rim pickup. If the local checkouts use different paths, pass
+`--robot-xml` and the trusted local IK module through `--kinematics`.
+
+Build a fresh asset cache with `scripts/convert_simready_usd.py` and the
+pinned `assets` entries. The D00637 vessel and bowl retain 29 and 66
+source collision parts respectively. The mug keeps its visual mesh
+and uses a simulated shell made of a bottom, 24 wall sectors and a
+separate handle. Its nominal inner opening is 48 mm across. The preview
+uses solid materials.
+[Scene configuration](../configs/bus_table_scene.json) · [D00637 source](https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00637/simready_usd/D00637.usd)
+
+The table surface is at world Z = 0.140 m. The fixed basket is centered at
+(0.303, 0.132) m, with a 269 × 217 mm footprint and a 70 mm rim. The plate,
+bowl, mug, and spoon start upright on the Y-negative side. Each seed samples
+XY and yaw from the following ranges, then checks the full rotated footprints.
+The sampler preserves a 22 mm gap between items and an 18 mm table-edge
+margin. It rejects the whole draw when any constraint fails, with a limit of
+256 attempts.
+
+| Item | Scaled size in mm (X × Y × Z) | Candidate X (m) | Candidate Y (m) | Yaw (degrees) | Grip and approach jaw gap |
+| --- | --- | --- | --- | --- | --- |
+| Double-eared vessel (plate) | 127 × 89 × 54 | 0.342 to 0.376 | −0.232 to −0.204 | −40 to −20 | Pinch one rim section, 28 mm |
+| Bowl | 76 × 76 × 37 | 0.224 to 0.272 | −0.087 to −0.059 | −30 to 14 | Pinch one rim section, 28 mm |
+| Mug | 52 × 78 × 66 | 0.351 to 0.399 | −0.079 to −0.055 | −123 to −99 | Pinch one rim section, 26 mm |
+| Spoon | 141 × 36 × 14 | 0.179 to 0.229 | −0.266 to −0.212 | −92 to −72 | Pinch the middle of the handle, 32 mm |
+
+For each vessel the inner pad enters the opening and the outer pad closes
+onto the same rim section from outside. The grasp check records both pad
+centers relative to that wall, the actual contact points, and the depth
+of the inner pad tip below the rim. It requires at least 5 mm of
+insertion. The fields `gripper_opening_m` and `approach_slide_m` describe
+each finger's inward travel from fully open.
+
+For each episode, call `sample_layout(config, assets["sizes_m"], seed)` and
+`reset_scene(model, data, config, layout)` from
+`occlusion_masking.simulation.bus_table`. Reuse the compiled model from
+`build_scene_xml`. Hold the reset arm and gripper targets while the physics
+settles, then read object poses and targets. Store the seed and accepted poses
+with each episode, and use separate seed lists for train, validation, and
+closed-loop evaluation.
+
+Each `<object>_grasp` site is defined in the object frame. Its position
+represents the midpoint between the pads, site +Y is the jaw axis, and site +Z
+points in the approach direction. Read `site.xpos` and `site.xmat` after
+`mj_forward`. For this MJCF, the IK target for the robot `tcp` is
+`site.xpos - 0.096735 * site.xmat.reshape(3, 3)[:, 2]`. The pilot aligns
+40 mm above the grasp target and uses 45 mm for the mug. The four
+`<object>_release` sites use the same pad convention in the basket. The
+plate, bowl, mug and spoon release 16, 24, 23 and 26 mm above the basket
+floor. The pads leave each vessel from above after opening.
+
+The pilot pre-closes the gripper in the descent and uses the shared quintic
+retimer through the lift, carry and lowering waypoints. It limits each arm
+joint to 2.05 rad/s and 8.0 rad/s² in the commands. Lifting requires at
+least 0.8 N on each pad for 24 ms. The rim pickups add bounded gripper
+effort at the end of closure and during transport. Retreat follows 24 ms
+clear of pad contact at the 0.10 N detection threshold. The episode passes when all
+selected objects are supported by the basket floor, have their +Z axis
+above horizontal, and stay within 0.5 mm and 1° of pose drift for 120 ms.
+[Scene implementation](../src/occlusion_masking/simulation/bus_table.py) · [Pilot controller](../src/occlusion_masking/control/bus_table.py)
