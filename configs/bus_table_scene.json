@@ -1,0 +1,148 @@
+{
+  "robot": {
+    "home_q_rad": [-1.98681470, -0.63559924, 1.33546777, -2.02785191, -1.93151164, -0.92299773, 0.97148847],
+    "gripper_opening_m": 0.001
+  },
+  "table": {
+    "center_xy": [0.385, -0.053],
+    "half_size_xy": [0.305, 0.315],
+    "top_z": 0.14,
+    "color": [0.28, 0.34, 0.39]
+  },
+  "spawn": {
+    "divide_y_m": 0.0,
+    "min_gap_m": 0.022,
+    "table_edge_margin_m": 0.018,
+    "max_attempts": 256
+  },
+  "basket": {
+    "pos_xy": [0.303, 0.132],
+    "yaw_deg": 0.0,
+    "scale_xyz": [0.65, 0.67, 0.47],
+    "color": [0.16, 0.16, 0.16],
+    "wall_m": 0.0025,
+    "wall_inset_xy_m": [0.005, 0.007],
+    "release_clearance_m": 0.007
+  },
+  "objects": {
+    "plate": {
+      "pos_xy": [0.359, -0.218],
+      "xy_jitter_m": [0.017, 0.014],
+      "yaw_deg": -30.0,
+      "yaw_jitter_deg": 10.0,
+      "scale_xyz": [0.50, 0.50, 0.50],
+      "mass_kg": 0.115,
+      "color": [0.56, 0.35, 0.24],
+      "collision": "asset",
+      "grasp": {
+        "pad_center_m": [-0.010974, -0.040955, 0.056],
+        "yaw_deg": -15.0,
+        "approach_slide_m": 0.0295,
+        "rim": {"center_xy_m": [0.0, 0.0], "height_m": 0.054}
+      },
+      "release": {"pos_xy": [-0.046, 0.037], "yaw_deg": 0.0, "bottom_z_m": 0.020, "open_slide_m": 0.0295}
+    },
+    "bowl": {
+      "pos_xy": [0.248, -0.073],
+      "xy_jitter_m": [0.024, 0.014],
+      "yaw_deg": -8.0,
+      "yaw_jitter_deg": 22.0,
+      "scale_xyz": [0.50, 0.50, 0.50],
+      "mass_kg": 0.12,
+      "color": [0.45, 0.75, 0.69],
+      "collision": "asset",
+      "round_footprint": true,
+      "grasp": {
+        "pad_center_m": [0.0, 0.0365, 0.043],
+        "yaw_deg": 0.0,
+        "approach_slide_m": 0.0295,
+        "rim": {"center_xy_m": [0.0, 0.0], "height_m": 0.037}
+      },
+      "release": {"pos_xy": [0.067, 0.033], "yaw_deg": 0.0, "bottom_z_m": 0.028, "open_slide_m": 0.033}
+    },
+    "mug": {
+      "pos_xy": [0.375, -0.067],
+      "xy_jitter_m": [0.024, 0.012],
+      "yaw_deg": -111.0,
+      "yaw_jitter_deg": 12.0,
+      "scale_xyz": [0.54, 0.54, 0.54],
+      "mass_kg": 0.13,
+      "color": [0.75, 0.53, 0.34],
+      "collision": "hollow_cup",
+      "cup_shell": {"inner_radius_m": 0.0240, "bottom_m": 0.004, "handle_radius_m": 0.0045},
+      "grasp": {
+        "pad_center_m": [0.025, 0.0129, 0.064],
+        "yaw_deg": 90.0,
+        "approach_slide_m": 0.0305,
+        "rim": {"center_xy_m": [0.0, 0.0129], "height_m": 0.0658}
+      },
+      "release": {"pos_xy": [0.064, -0.037], "yaw_deg": -90.0, "bottom_z_m": 0.027, "open_slide_m": 0.028}
+    },
+    "spoon": {
+      "pos_xy": [0.204, -0.239],
+      "xy_jitter_m": [0.025, 0.027],
+      "yaw_deg": -82.0,
+      "yaw_jitter_deg": 10.0,
+      "scale_xyz": [0.50, 0.50, 0.50],
+      "mass_kg": 0.023,
+      "color": [0.91, 0.66, 0.46],
+      "collision": "mesh",
+      "grasp": {"pad_center_m": [0.025, 0.0, 0.0185], "yaw_deg": 0.0, "approach_slide_m": 0.0275},
+      "release": {"pos_xy": [-0.049, -0.063], "yaw_deg": 0.0, "bottom_z_m": 0.030, "open_slide_m": 0.0275}
+    }
+  },
+  "cameras": {
+    "top": {
+      "pos": [0.352, -0.058, 0.88],
+      "target": [0.352, -0.058, 0.14],
+      "fovy": 51
+    },
+    "front": {
+      "pos": [0.58, -0.65, 0.69],
+      "target": [0.315, -0.045, 0.19],
+      "fovy": 43
+    },
+    "side": {
+      "pos": [0.91, 0.03, 0.59],
+      "target": [0.307, -0.055, 0.18],
+      "fovy": 46
+    },
+    "close": {
+      "pos": [0.54, -0.48, 0.54],
+      "target": [0.311, -0.080, 0.168],
+      "fovy": 49
+    }
+  },
+  "assets": {
+    "bowl": {
+      "dataset": "PalatialSim/palatial-nv-asset-library",
+      "revision": "69a87329036cec0440403351c12230970c4e67d8",
+      "path": "D00937/simready_usd/D00937.usd",
+      "license": "CC-BY-4.0"
+    },
+    "spoon": {
+      "dataset": "PalatialSim/palatial-nv-asset-library",
+      "revision": "69a87329036cec0440403351c12230970c4e67d8",
+      "path": "D00982/simready_usd/D00982.usd",
+      "license": "CC-BY-4.0"
+    },
+    "basket": {
+      "dataset": "PalatialSim/palatial-nv-asset-library",
+      "revision": "69a87329036cec0440403351c12230970c4e67d8",
+      "path": "D00943/simready_usd/D00943.usd",
+      "license": "CC-BY-4.0"
+    },
+    "plate": {
+      "dataset": "PalatialSim/palatial-nv-asset-library",
+      "revision": "69a87329036cec0440403351c12230970c4e67d8",
+      "path": "D00637/simready_usd/D00637.usd",
+      "license": "CC-BY-4.0"
+    },
+    "mug": {
+      "dataset": "nvidia/simready-assets",
+      "revision": "653d91e182011f357cf1644013cc94ddf194d349",
+      "path": "kitchenware_mug_c01/simready_usd/sm_kitchenware_mug_c01_01.usd",
+      "license": "CC-BY-4.0"
+    }
+  }
+}
