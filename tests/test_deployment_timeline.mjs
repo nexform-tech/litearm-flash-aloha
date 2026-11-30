@@ -72,6 +72,53 @@ test("uses confirmed mixed steps, associates optional feedback and leaves missin
   assert.equal(view.chunks[0].steps[1].status, "unknown");
 });
 
+test("counts command consumption during background inference and projects the ready window", () => {
+  const run = fixture();
+  run.receive("old", 0);
+  run.emit("observation", 10, {observation_id: "o", control_step: 3});
+  run.emit("inference_started", 12, {request_id: "r", observation_id: "o", mode: "local", background: true});
+  const source = [{chunk_id: "old", step_index: 2, weight: 1}];
+  run.send("start-edge", 11, source);
+  run.send("during", 15, source);
+  run.send("unconfirmed", 18, source, false);
+  assert.equal(run.view().requests.find(request => request.id === "r").commandsDuring, 1);
+  run.send("finish-edge", 19, source);
+  run.emit("inference_finished", 20, {request_id: "r", status: "ok"});
+  run.emit("chunk_received", 20, {request_id: "r", chunk_id: "new", actions: [[1], [2], [3], [4]]});
+  run.send("while-ready", 25, source);
+  assert.equal(run.view().chunks[1].readyUntilNs, 26e6);
+  run.emit("chunk_activated", 32, {chunk_id: "new", control_step: 6, first_prediction_index: 3, window_steps: 1});
+  run.send("handoff", 32, [{chunk_id: "new", step_index: 3, weight: 1}]);
+  const view = run.view();
+  const request = view.requests.find(request => request.id === "r");
+  const chunk = view.chunks[1];
+  assert.equal(request.background, true);
+  assert.equal(request.commandsDuring, 1);
+  assert.equal(chunk.observationStep, 3);
+  assert.equal(chunk.readyUntilNs, 32e6);
+  assert.equal(chunk.captureToReadyMs, 10);
+  assert.equal(chunk.readyToActiveMs, 12);
+  assert.equal(chunk.handoffGapMs, 7);
+  assert.equal(view.commandGapP95Ms, 6.85);
+  assert.equal(view.commandGapMaxMs, 7);
+});
+
+test("ends a ready interval at discard and counts recorded control faults", () => {
+  const run = fixture();
+  run.receive("short", 0, "local", false);
+  run.emit("chunk_discarded", 15, {chunk_id: "short", start: 0, stop: 8, reason: "insufficient_horizon"});
+  run.emit("control_ticks_missed", 22, {skipped: 2});
+  run.emit("control_ticks_missed", 32, {skipped: 1});
+  run.emit("action_buffer_exhausted", 40, {control_step: 7});
+  run.emit("episode_ended", 41, {reason: "action_buffer_exhausted"});
+  const view = run.view(true);
+  assert.equal(view.missedTicks, 3);
+  assert.equal(view.bufferUnderruns, 1);
+  assert.equal(view.chunks[0].readyUntilNs, 15e6);
+  assert.equal(view.chunks[0].handoffGapMs, null);
+  assert.equal(view.commandGapMaxMs, null);
+});
+
 test("shows remote round trips, separates server timing and never invents execution feedback", () => {
   const run = fixture();
   run.receive("remote", 1, "remote");

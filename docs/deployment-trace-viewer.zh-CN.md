@@ -24,6 +24,8 @@ python scripts/view_deployment_trace.py --run "$TRACE_DIR"
   可查看完整回合。**Follow latest** 跟随实时记录，**Play** 从游标处开始回放。
 - **Active chunks** 色带从记录的动作块激活时刻开始，色带与下方对应动作块行同色，
   色带交界处是切换到下一块的时刻。
+- **Inference** 中紫色条表示后台请求，条内数字是该请求期间实际消费的指令数。
+  **Ready chunks** 显示新块从返回到激活或丢弃的等待区间。
 - **Action chunks** 中绿色代表直接执行，紫色代表参与混合并执行，橙色斜纹代表已丢弃。
   相邻两步在「已用于执行」和其他状态之间切换时，用深色竖线标出分界。
   行标签显示已用于执行的预测步数，其中包括参与混合的步。
@@ -99,9 +101,11 @@ python scripts/view_deployment_trace.py --run "$TRACE_RUN/async/episode_0467/tim
 换块时用 sigmoid 权重混合同一控制步的两份预测。新块迟到时，在预取预算内继续执行
 旧块有效尾部。预算或预测时域耗尽时，以 `action_buffer_exhausted` 结束回合。
 
-在异步运行的 `result.json` 中查看 `command_period_ms`、`missed_control_ticks`、
-`buffer_underruns` 和 `tail_steps`，以及实际预取步数、执行窗口和返回块长度。
-在时间轴中检查推理期间的 `command_consumed` 事件，并逐次核对混合指令的源索引和权重。
+面板顶部显示后台推理与指令执行的重叠次数、相邻指令间隔的 P95 和最大值、漏拍数与缓冲耗尽数。
+指令间隔按执行器消费时间戳计算。选中动作块可查看观测步、激活步、起始预测索引、
+有效执行窗口及换块的指令间隔。选中混合步可核对两个来源的索引和权重。
+
+每次运行的 `result.json` 还记录尾部执行情况、实际预取步数、执行窗口和返回块长度。
 每次运行同时保存落篮结果、原始时间轴和 `rollout.mp4`。
 
 [扩展开发指南](deployment-trace-development.zh-CN.md)

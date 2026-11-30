@@ -31,6 +31,9 @@ that port is in use. The viewer binds to the local machine.
 - In **Active chunks**, the colored bands start at recorded chunk activations.
   Each band uses the same color as its action chunk row. The edge marks the
   switch to the next chunk.
+- In **Inference**, purple bars show background requests. The number on each
+  bar counts commands consumed during the request. **Ready chunks** shows the
+  interval between receipt and activation or discard.
 - In **Action chunks**, green steps are direct executions, purple steps
   contributed through blending, and striped orange steps were discarded.
   A dark line marks each transition between a step used in a consumed command
@@ -126,11 +129,15 @@ If the next chunk arrives late, the runner uses the valid tail for up to
 the estimated or configured lead budget. It ends the rollout with
 `action_buffer_exhausted` when the budget or horizon runs out.
 
-Check `command_period_ms`, `missed_control_ticks`, `buffer_underruns`, and
-`tail_steps` in each async `result.json`. It also lists the observed prefetch
-leads, execution windows, and returned chunk lengths. In the timeline, check
-`command_consumed` events during inference and inspect both source indices
-and weights at each handoff. Each run saves its own `rollout.mp4` and raw
-events alongside the placement result.
+In the viewer, read **Background requests with commands**, **Command gap
+P95 / max**, **Missed control ticks**, and **Buffer underruns**. Command gaps
+use executor consumption timestamps. Select a chunk to see its observation
+and activation steps, first prediction index, effective execution window,
+and handoff command gap. Select a blended step to check both source indices
+and weights.
+
+Each `result.json` also records tail execution, observed prefetch leads,
+execution windows, and returned chunk lengths. Each run saves its own
+`rollout.mp4` and raw events alongside the placement result.
 
 [Extension development guide](deployment-trace-development.md)
