@@ -152,7 +152,21 @@ python scripts/run_bus_table_pilot.py \
 指向组合模型和可信的本地 IK 模块。
 
 用 `scripts/convert_simready_usd.py` 和配置中固定版本的 `assets` 条目重新转换资产。
-D00637 和碗分别保留源资产的 29 和 66 个碰撞分块。杯子保留可视网格，碰撞模型由杯底、
+在仓库根目录使用安装了 `usd-core`、`trimesh` 和 `scipy` 的独立环境。
+将 `SIMREADY_SOURCE` 指向本地的源资产根目录，其中包含场景配置列出的各个资产目录。
+
+```bash
+python3.10 -m venv "$HOME/.venvs/litearm-usd"
+source "$HOME/.venvs/litearm-usd/bin/activate"
+python -m pip install usd-core trimesh scipy
+python scripts/convert_simready_usd.py --config configs/bus_table_scene.json \
+  --source-root "$SIMREADY_SOURCE" --out "$BUS_RUN/converted_assets"
+deactivate
+```
+
+在 `conversion.json` 核对源资产与工具版本，在各资产的 `manifest.json` 核对导出的网格。
+重新激活 MuJoCo 环境后，在预览命令加 `--asset-root "$BUS_RUN/converted_assets"`
+验证新资产。D00637 和碗分别保留源资产的 29 和 66 个碰撞分块。杯子保留可视网格，碰撞模型由杯底、
 24 片杯壁和独立杯把组成，名义内口径为 48 mm。预览使用纯色材质。
 [场景配置](../configs/bus_table_scene.json) · [D00637 源资产](https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00637/simready_usd/D00637.usd)
 

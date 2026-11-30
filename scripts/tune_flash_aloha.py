@@ -17,10 +17,13 @@ import copy
 import csv
 import itertools
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from occlusion_masking.flash_aloha import FlashAlohaMasker, load_masking_config
 from occlusion_masking.flash_aloha_eval import load_frame, score_mask
