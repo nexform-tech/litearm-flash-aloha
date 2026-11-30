@@ -1,4 +1,6 @@
-import mujoco
+import pytest
+
+mujoco = pytest.importorskip("mujoco")
 
 from occlusion_masking.simulation.visibility import (
     COLLISION_GROUP,

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("cv2")
+pytest.importorskip("mujoco")
 
 import occlusion_masking.control.bus_table as control_bus_table
 from occlusion_masking.collection.bus_table import (
