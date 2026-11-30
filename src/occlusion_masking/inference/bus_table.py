@@ -8,11 +8,15 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import time
 from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
+from tempfile import mkdtemp
+from threading import Event
+from typing import Callable
 
 os.environ.setdefault("MUJOCO_GL", "egl")
 os.environ["HF_HUB_OFFLINE"] = "1"
@@ -31,6 +35,7 @@ from ..simulation.visibility import capture_option
 from .chunk_inference import ChunkInference
 from .deployment_trace import TraceRecorder, write_json
 from .mujoco import load_policy
+from .trace_viewer import serve_trace
 
 STATE = "observation.state"
 FRONT = "observation.images.front"
@@ -244,7 +249,8 @@ def trace_metadata(args, cfg, scenario: dict, timestep: float, substeps: int) ->
     }
 
 
-def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
+def run_episode(args, episode: dict, policy_bundle, config: dict, *,
+                trace_ready: Callable[[Path], None] | None = None) -> dict:
     cfg, policy, pre, post, device = policy_bundle
     xml, _ = build_scene_xml(config, args.asset_root, args.robot_xml, seed=episode["seed"])
     model = mujoco.MjModel.from_xml_string(xml)
@@ -295,9 +301,13 @@ def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
         if args.trace:
             metadata = trace_metadata(args, cfg, scenario, float(model.opt.timestep), substeps)
             trace = stack.enter_context(TraceRecorder(output / "timeline", metadata))
+            if trace_ready is not None:
+                trace_ready(trace.directory)
         event_clock = trace.now_ns if trace is not None else time.monotonic_ns
         log = stack.enter_context((output / "encoder.log").open("x"))
-        encoder = stack.enter_context(subprocess.Popen(command, stdin=subprocess.PIPE, stderr=log))
+        encoder = stack.enter_context(subprocess.Popen(
+            command, stdin=subprocess.PIPE, stderr=log, start_new_session=True,
+        ))
         renderer = stack.enter_context(mujoco.Renderer(model, args.height, args.width))
         inference = ChunkInference(
             lambda observations: predict_chunk(policy_bundle, observations), schedule,
@@ -378,6 +388,9 @@ def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
                     break
             else:
                 stop_reason = "maximum_steps"
+        except KeyboardInterrupt:
+            stop_reason = "interrupted"
+            raise
         finally:
             ended_ns = event_clock()
             try:
@@ -423,6 +436,7 @@ def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
         "rejected_results": inference.rejected_results, "missed_control_ticks": int(missed_ticks) if asynchronous else None,
         "control_loop_period_ms": period_summary(loop_starts_ns, fps),
         "command_period_ms": period_summary(command_consumptions_ns, fps),
+        "video": "rollout.mp4",
         "timeline": "timeline" if args.trace else None,
         "simulated_seconds": float(data.time - sim_start), "wall_seconds": time.perf_counter() - wall_start,
         "query_latency_median_ms": float(np.median(inference.inference_ms)) if inference.inference_ms else None,
@@ -458,7 +472,7 @@ def summarize(reports: list[dict], args, started: float) -> dict:
     }
 
 
-def main() -> None:
+def main(*, deployment: bool = False) -> None:
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
     parser = argparse.ArgumentParser(description=__doc__)
@@ -474,17 +488,23 @@ def main() -> None:
     source.add_argument("--catalog", type=Path, help="native meta/bus_table_episodes.jsonl")
     source.add_argument("--start-positions", type=Path, help="archived initial_positions.csv")
     parser.add_argument("--training-collection", type=Path, help="override the checkpoint training collection manifest")
-    parser.add_argument("--trace", action="store_true", help="record a deployment timeline alongside the rollout")
-    parser.add_argument("--inference-mode", choices=("sync", "async"), default="sync",
-                        help="use synchronous inference or prefetch chunks at the configured wall-clock rate")
+    parser.add_argument("--trace", action="store_true", default=deployment,
+                        help="record a deployment timeline alongside the rollout")
+    parser.add_argument("--view", action=argparse.BooleanOptionalAction, default=deployment,
+                        help="record and serve one episode on loopback until Ctrl+C")
+    parser.add_argument("--view-port", type=int, help="viewer port (choose a free port by default)")
+    parser.add_argument("--inference-mode", choices=("sync", "async"), default="async" if deployment else "sync",
+                        help="run synchronously or prefetch chunks at the configured wall-clock rate (default: %(default)s)")
     parser.add_argument("--prefetch-lead-steps", type=int,
                         help="override the async prefetch lead estimated from measured end-to-end latency")
     parser.add_argument("--lookahead-steps", type=int, default=0)
     parser.add_argument("--blend-steps", type=int, default=0)
     parser.add_argument("--episodes", default="test",
                         help="train, test, all, or a start:end dataset episode range (default: %(default)s)")
-    parser.add_argument("--limit", type=int, help="evaluate at most this many selected episodes")
-    parser.add_argument("--out", type=Path, required=True, help="a fresh run directory")
+    parser.add_argument("--limit", type=int, default=1 if deployment else None,
+                        help="evaluate at most this many selected episodes (default: %(default)s)")
+    parser.add_argument("--out", type=Path, required=not deployment,
+                        help="fresh run directory" + (" (default: a new directory under data/)" if deployment else ""))
     parser.add_argument("--device", help="torch device; defaults to the checkpoint's device")
     parser.add_argument("--n-action-steps", type=int, default=16,
                         help="executed actions per query (default: %(default)s)")
@@ -501,6 +521,9 @@ def main() -> None:
         parser.error("step count, action window, frame rate and image dimensions must be positive")
     if args.prefetch_lead_steps is not None and (args.inference_mode != "async" or args.prefetch_lead_steps < 1):
         parser.error("--prefetch-lead-steps requires async inference and a positive step count")
+    if args.view_port is not None and (not args.view or not 0 <= args.view_port <= 65535):
+        parser.error("--view-port requires --view and a port in 0..65535")
+    args.trace = args.trace or args.view
     try:
         ActionChunkScheduler(args.n_action_steps, args.lookahead_steps, args.blend_steps)
         args.checkpoint = args.checkpoint.resolve(strict=True)
@@ -509,10 +532,16 @@ def main() -> None:
         args.robot_xml = args.robot_xml.resolve(strict=True)
         verify_training_contract(args)
         if args.catalog:
+            args.catalog = args.catalog.resolve(strict=True)
             episodes = read_catalog(args.catalog)
         else:
+            args.start_positions = args.start_positions.resolve(strict=True)
             episodes = read_start_positions(args.start_positions)
         episodes = select_episodes(episodes, args.episodes, args.limit)
+        if args.view and len(episodes) != 1:
+            raise ValueError("--view follows one episode. Select one with --limit 1 or use --no-view for a batch")
+        if shutil.which("ffmpeg") is None:
+            raise ValueError("FFmpeg is required to save rollout.mp4 and must be on PATH")
         args.checkpoint_sha256 = sha256_file(args.checkpoint / "model.safetensors")
         args.scene_config_sha256 = sha256_file(args.config)
         config = json.loads(args.config.read_text(encoding="utf-8"))
@@ -526,25 +555,58 @@ def main() -> None:
                 raise ValueError(f"checkpoint camera shape for {camera} differs from the rollout")
         if tuple(cfg.input_features[STATE].shape) != (8,) or tuple(cfg.output_features["action"].shape) != (8,):
             raise ValueError("the checkpoint must consume and predict eight Bus Table channels")
-        args.out = args.out.resolve()
-        args.out.mkdir(parents=True, exist_ok=False)
+        if args.out is None:
+            data_root = ROOT / "data"
+            data_root.mkdir(parents=True, exist_ok=True)
+            args.out = Path(mkdtemp(prefix="bus_table_deploy_", dir=data_root))
+        else:
+            args.out = args.out.resolve()
+            args.out.mkdir(parents=True, exist_ok=False)
     except (OSError, KeyError, ValueError) as error:
         parser.error(str(error))
     bundle = (cfg, policy, pre, post, device)
+    show_paths = deployment or args.view
+    if show_paths:
+        print(f"Run directory: {args.out}", flush=True)
     print(f"{len(episodes)} episodes from {args.episodes!r} on {device}", flush=True)
     started, reports = time.perf_counter(), []
-    for episode in episodes:
-        try:
-            reports.append(run_episode(args, episode, bundle, config))
-        except Exception as error:  # keep the batch, record the failure
-            print(json.dumps({"episode": episode["episode"], "error": str(error)}), flush=True)
-            reports.append({"success": False, "objects_placed": {name: False for name in ITEMS},
-                            "placed_count": 0, "steps": 0, "stop_reason": "error",
-                            "scenario": {"episode": episode["episode"]},
-                            "device": str(device)})
-    summary = summarize(reports, args, started)
-    write_json(args.out / "summary.json", summary)
-    print(json.dumps(summary, indent=2), flush=True)
+    with ExitStack() as viewers:
+        viewer_url = None
+
+        def start_viewer(directory: Path) -> None:
+            nonlocal viewer_url
+            viewer_url = viewers.enter_context(serve_trace(directory, args.view_port or 0))
+            print(f"Trace viewer: {viewer_url}", flush=True)
+            print(f"Trace directory: {directory}", flush=True)
+
+        for episode in episodes:
+            try:
+                report = run_episode(args, episode, bundle, config, trace_ready=start_viewer if args.view else None)
+            except KeyboardInterrupt:
+                print(f"Rollout interrupted. Run directory: {args.out}", flush=True)
+                raise SystemExit(130) from None
+            except Exception as error:  # keep the batch, record the failure
+                print(json.dumps({"episode": episode["episode"], "error": str(error)}), flush=True)
+                report = {"success": False, "objects_placed": {name: False for name in ITEMS},
+                          "placed_count": 0, "steps": 0, "stop_reason": "error",
+                          "scenario": {"episode": episode["episode"]}, "device": str(device)}
+            reports.append(report)
+            if show_paths and report.get("video"):
+                episode_dir = args.out / f"episode_{episode['episode']:04d}"
+                print(f"Video saved: {episode_dir / report['video']}", flush=True)
+
+        summary_path = args.out / "summary.json"
+        summary = summarize(reports, args, started)
+        write_json(summary_path, summary)
+        print(json.dumps(summary, indent=2), flush=True)
+        if show_paths:
+            print(f"Run summary: {summary_path}", flush=True)
+        if viewer_url is not None:
+            print(f"Viewer ready for replay at {viewer_url}. Press Ctrl+C to close it.", flush=True)
+            try:
+                Event().wait()
+            except KeyboardInterrupt:
+                pass
     if any(report["stop_reason"] in ("error", "action_buffer_exhausted") for report in reports):
         raise SystemExit(1)
 

@@ -87,6 +87,16 @@ jq '{steps, queries, stop_reason, success}' "$RUN/act_rollout/result.json"
 `success` 为 `false`。验证抓放完成时使用完整闭环配置。Isaac 新采和 SmolVLA 评测可按
 对应指南运行。[仿真流程](simulation.zh-CN.md) [SmolVLA 评测](mask-ablation.zh-CN.md)
 
+## 验证 Bus Table 录制与回放
+
+运行 Bus Table 部署示例并设置 `--max-steps 120`。参考冒烟使用种子 219 的训练回合 0，
+执行了完整的 120 步预算。部署时打开打印的回环 URL。看到回放提示后，检查
+`timeline/status.json` 是否标记录制完成，用 `ffprobe` 确认解码帧数是否与 `result.json`
+中的执行步数一致，最后按 Ctrl+C 关闭 HTTP 服务。
+[部署命令与产物检查](deployment-trace-viewer.zh-CN.md#3-录制-bus-table-回合并实时观看)
+
+此检查覆盖启动、录制和回放。评估 checkpoint 的任务成功率时，使用完整回合及其落篮结果。
+
 ## 早期仓库拆分验证
 
 - 在 Ubuntu 22.04、Python 3.10 和 LeRobot 0.4.4 上通过 40 项 CPU 测试。原生

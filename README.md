@@ -46,6 +46,26 @@ environment. [Environment setup](docs/setup.md)
 
 ## Run a workflow
 
+### Deploy Bus Table and open the viewer
+
+From the repository root, activate the MuJoCo environment. Set
+`CHECKPOINT` to the full `pretrained_model/` directory and `CATALOG` to the
+matching dataset's `meta/bus_table_episodes.jsonl`. Choose an episode ID in
+that catalog.
+
+```bash
+python scripts/deploy_bus_table.py \
+  --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
+  --device cuda --lookahead-steps 2 --blend-steps 4
+```
+
+Open the `Trace viewer` address printed in the terminal. The deployment creates
+a fresh directory under `data/`, saves the front and wrist views in
+`rollout.mp4`, and records a replayable `timeline/`. After the rollout, use
+Ctrl+C to close the viewer. Use `--no-view` for a run that exits after recording.
+For training-scene input paths, synchronous comparison, and artifact checks,
+follow the deployment guide. [Bus Table deployment and replay](docs/deployment-trace-viewer.md#3-record-a-bus-table-episode-and-watch-it-live)
+
 ### Inspect and preview an existing dataset
 
 From the repository root, activate the Python environment with the `lerobot`
@@ -77,6 +97,12 @@ to generate scripted targets for Isaac Sim. The Isaac launcher at
 Use `scripts/verify_flash_aloha_data.py isaac-export` to convert an Isaac capture
 to native LeRobot v3. Run `verify` to check the dataset against the traces and
 video timestamps. [Simulation guide](docs/simulation.md)
+
+For Bus Table, use `plan_bus_table_layouts.py` to prepare candidate layouts,
+`collect_bus_table_sim.py` to record accepted episodes, and
+`finalize_bus_table_collection.py` to export the dataset. Use the generated
+`meta/bus_table_episodes.jsonl` to select an exact scene for deployment.
+[Bus Table collection](docs/simulation.md#6-collect-a-lerobot-v3-bus-table-dataset) · [Dataset release and checks](docs/bus-table-dataset-management.md)
 
 ### Train and run a checkpoint
 
@@ -110,9 +136,9 @@ under `data/` or outside the checkout. [Architecture](docs/architecture.md)
 
 ## Data and run artifacts
 
-- **Observations and actions.** `observation.images.front` and `observation.images.wrist` hold the camera streams. `observation.state` and `action` each have eight values ordered as seven joints and `gripper.pos`. The arm action is an absolute position target in radians. The gripper action uses opening radians with zero at closed. Read units, opening span, and FPS from the run manifest.
+- **Observations and actions.** `observation.images.front` and `observation.images.wrist` hold the camera streams. `observation.state` and `action` each have eight values ordered as seven joints and `gripper.pos`. Arm targets are absolute joint positions in radians. The small-cube workflow expresses gripper opening in radians, with zero closed. Bus Table records the gripper slide in metres. Read the units, range, and FPS from the run's `collection.json`. [Data contract](docs/architecture.md#dataset-fields-and-timing)
 - **Collection.** `collection.json` describes the scene and accepted episodes. `attempts.jsonl` records attempts. `dataset_validation.json` reports row alignment, split coverage, and video PTS error.
-- **Training and inference.** `artifacts.json` locates the training configuration, logs, and checkpoint. The rollout `result.json` records queries, executed steps, stop reason, and physical success in simulation.
+- **Training and inference.** `artifacts.json` locates the training configuration, logs, and checkpoint. Use the checkpoint's `train_config.json` to identify its training episodes. The rollout `result.json` records executed steps, stop reason, and simulated placement outcome. Bus Table adds `trace.npz`, replay events, encoder diagnostics, and a run-level `summary.json`.
 
 ## Validation
 

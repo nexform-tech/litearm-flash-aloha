@@ -17,7 +17,7 @@ extras or the Isaac Sim SDK runtime for the stage you need. [Environment setup](
 | `collection` | Takes a simulated trajectory, synchronized images, and a spatial split. Writes a native Dataset v3.0 and run metadata. | Use `scripts/collect_flash_aloha_sim.py` or `isaac/collect_flash_aloha.py`. Use `scripts/prepare_lerobot.py` to inspect, preview, or mask an existing dataset and `scripts/verify_flash_aloha_data.py` to export Isaac recordings or verify a collection. |
 | `masking` | Takes named camera images and the state measured at the same step. Returns RGB with the configured pixels set to black. | `masking.FlashTransform` binds image keys and state names. `flash_aloha.FlashAlohaMasker` applies fixed regions or projects FK geometry into the camera. [Masking guide](masking.md) |
 | `training` | Takes a local LeRobot dataset and a recipe. Writes the resolved configuration, training logs, metrics, and a checkpoint with its processors. | Use `scripts/train_lerobot_policy.py` for the ACT recipe and `scripts/train_smolvla_action_expert.py` for local SmolVLA action-expert training. [ACT workflow](act-workflow.md) [SmolVLA recipe](mask-ablation.md) |
-| `inference` | Takes a checkpoint and live or recorded observations. Returns an action chunk and records results when running a simulation rollout. | Use `scripts/eval_act_mujoco.py` for the ACT baseline, `scripts/eval_policy_mujoco.py` for general LeRobot evaluation, or `scripts/eval_policy_isaac.py` to launch Isaac and the local TCP server. |
+| `inference` | Takes a checkpoint and live or recorded observations. Returns an action chunk and records results when running a simulation rollout. | Use `scripts/deploy_bus_table.py` for Bus Table with a live viewer and `scripts/eval_policy_bus_table.py` for batch evaluation. Use `scripts/eval_act_mujoco.py` for the ACT baseline, `scripts/eval_policy_mujoco.py` for the small-cube LeRobot workflow, or `scripts/eval_policy_isaac.py` to launch Isaac and the local TCP server. |
 
 The original script paths remain the command-line entry points. Existing Python
 callers can import through `lerobot_workflow`, `simulation_hand`, and
@@ -71,6 +71,28 @@ and holdout episodes by workspace grid cell. The verifier checks that the
 splits share zero cells and that rows, traces, and video timestamps agree.
 [Simulation guide](simulation.md)
 
+### Bus Table data contract
+
+Bus Table uses the same channel order and the two camera names above.
+`collection.json` records `state_units` as seven joint radians followed by
+metres of gripper slide travel. `action_units` records the corresponding
+absolute position targets. Deployment checks the task and units against the
+training collection and the shapes and camera dimensions against the
+checkpoint. It feeds the rendered RGB observations to the saved processors.
+
+For a deployment scene, read the original layout and seed from
+`meta/bus_table_episodes.jsonl` or from the archived `initial_positions.csv`.
+To establish that a scene was used in training, check the checkpoint's
+`train_config.json` for both the dataset root and the selected episode IDs.
+Use this together with the recorded layout when comparing dataset versions.
+[Dataset management](bus-table-dataset-management.md)
+
+The Bus Table playback video uses the configured FPS, with one frame per
+completed control step. `control_period_s` records the physics step budget
+for each action. For example, at 30 FPS with a 1 ms physics timestep, the
+runner executes 33 physics steps per action. Measure actual command gaps
+from `command_consumed` timestamps on the host monotonic clock.
+
 ## Masking contract
 
 `FlashTransform` takes a YAML path, strategy name, camera sizes as `(width,
@@ -104,6 +126,12 @@ about 0.53 s in simulation before another query, barring an early stop. See
 `simulated_seconds` and `wall_seconds` in `result.json` for the two time bases.
 [ACT workflow](act-workflow.md)
 
+Bus Table keeps the control loop and the trace recorder in the host process.
+Async mode uses one worker to prepare the next action chunk. The viewer
+serves the recorded timeline from a separate loopback HTTP thread. The
+deployment entry keeps this service available after the rollout so you
+can inspect the completed recording. [Deployment and replay](deployment-trace-viewer.md)
+
 MuJoCo evaluates in the host Python process. For Isaac Sim, the host launcher
 starts the policy server on loopback and runs physics and camera capture in the
 Isaac SDK process. The client sends `front` and `wrist` RGB, eight state values,
@@ -125,6 +153,7 @@ you can compare a derived or recollected run against it.
 | `meta/occlusion_workflow.json` | Identify the source and mask configuration of a derived dataset and inspect the pre-encoding RGB audit. |
 | `training_data.json`, `train_config.json`, `train.log`, `artifacts.json` | Trace the training subset, resolved recipe, and checkpoint. |
 | `result.json`, rollout `.npz` and `.mp4` | Separate executed actions, stop reason, and physical success in simulation from the visual preview. |
+| Bus Table `summary.json`, episode `timeline/`, and `encoder.log` | Locate the selected episode, inspect the inference and control event sequence, and diagnose encoding errors. |
 
 For the two-episode module split pilot, read the recorded outcomes and repeat
 the light smoke tests. [Validation](validation.md)

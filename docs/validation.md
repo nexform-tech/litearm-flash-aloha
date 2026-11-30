@@ -94,6 +94,19 @@ the full rollout settings to test pick-and-place completion. For a new Isaac
 capture or the SmolVLA evaluation recipes, use the dedicated guides.
 [Simulation](simulation.md) [SmolVLA evaluation](mask-ablation.md)
 
+## Verify Bus Table recording and playback
+
+Run the Bus Table deployment example with `--max-steps 120`. In the
+reference smoke, training episode 0 with seed 219 ran for the full 120-step
+budget. Open the printed loopback URL during the rollout. After the replay
+prompt, confirm that `timeline/status.json` reports a complete recording
+and that `ffprobe` decodes the same number of frames as the executed steps
+in `result.json`. Press Ctrl+C to close the HTTP service.
+[Deployment command and file checks](deployment-trace-viewer.md#3-record-a-bus-table-episode-and-watch-it-live)
+
+This check covers startup, recording, and replay. Use a complete episode
+and its placement result when evaluating a checkpoint's task success.
+
 ## Earlier repository extraction checks
 
 - The CPU suite passed 40 tests on Ubuntu 22.04, Python 3.10, and LeRobot 0.4.4.

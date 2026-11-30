@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
+from threading import Event, Thread
+from typing import Iterator
 from urllib.parse import parse_qs, urlsplit
 
 from .deployment_trace import EVENTS, MANIFEST, SCHEMA_VERSION, STATUS
@@ -118,22 +121,35 @@ def handler_for(source: TraceSource):
     return Handler
 
 
+@contextmanager
+def serve_trace(run: Path, port: int = 0) -> Iterator[str]:
+    """Serve a local recording until the caller leaves the context."""
+    source = TraceSource(run)
+    with ThreadingHTTPServer(("127.0.0.1", port), handler_for(source)) as server:
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": .1}, name="trace-viewer", daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            worker.join()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, required=True, help="trace directory containing run.json and events.jsonl")
     parser.add_argument("--port", type=int, default=8766)
     args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("--port must be in 0..65535")
     try:
-        source = TraceSource(args.run)
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(source))
+        with serve_trace(args.run, args.port) as url:
+            print(f"Trace viewer: {url}", flush=True)
+            Event().wait()
+    except KeyboardInterrupt:
+        pass
     except (ValueError, OSError) as error:
         parser.error(str(error))
-    with server:
-        print(f"Trace viewer: http://127.0.0.1:{server.server_port}", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
 
 
 if __name__ == "__main__":
