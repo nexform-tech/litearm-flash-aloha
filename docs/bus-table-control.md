@@ -156,7 +156,8 @@ earlier or later empty-tool rotation, alternate arc heights, and a half-turn
 of the wrist that swaps the fingers at the same rim section.
 
 `sample_joint_path()` shares the joint velocity at adjoining knots when the
-slopes are compatible and shares zero acceleration at the knots. It retimes
+slopes are compatible; the continuous quintic reference has zero acceleration
+at every knot. It retimes
 the arm reference to 2.05 rad/s and 8.0 rad/s² per joint. It retimes the
 gripper slide to 0.16 m/s and 1.1 m/s². In the recorded model, the controller
 updates every 1 ms. Arm tracking uses MuJoCo bias compensation and PD with the

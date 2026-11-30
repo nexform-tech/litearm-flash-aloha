@@ -51,7 +51,7 @@
 
 | 运行目录下的产物 | 用途 |
 | --- | --- |
-| `lerobot_v3/` | 原生训练数据、`meta/bus_table_scene.json` 场景快照、来源目录和独立复制的 220 个轨迹 |
+| `lerobot_v3/` | 原生训练数据、`meta/bus_table_scene.json` 场景快照、`meta/bus_table_episodes.jsonl` 逐回合目录，以及 `meta/bus_table_sources.json` 来源目录。轨迹保留在 `worker*/traces`，由目录文件引用。 |
 | `inventory/inventory_manifest.json` | 清单版本、场景和采样器 ID、输入哈希、状态和动作单位、数量与重复布局诊断 |
 | `inventory/episodes.jsonl` | 每回合一条，含来源、seed、布局 ID、划分、合并后的帧范围、视频偏移量、控制、规划、阶段与运动统计 |
 | `inventory/episode_objects.parquet` | 每回合每物体一条，含四个时点的实测位姿与相机投影、抓取顺位、抬升高度和篮筐内坐标 |
@@ -59,6 +59,12 @@
 | `inventory/coverage.json` | 按物体与划分汇总方向、XY 与 XY × yaw 覆盖、尝试与成功计数、抓取顺序和运动范围 |
 | `inventory/orientation_examples.png` | 勺子与双耳深碟的首帧投影例图 |
 | `inventory/inputs/<source run>/` | 每批来源清单与布局计划的独立快照 |
+
+逐回合的 `split` 以 `meta/bus_table_episodes.jsonl` 为准。留出的空间格可能在各
+worker 分片间与训练回合交错，因此划分不连续时，汇总脚本向 `meta/info.json` 写入
+`{"all": "0:N"}`；每个划分都构成连续区块时，写入原生的 `train` 与 `test` 区间。
+采集器按“观测先于动作”记录：`observation.state` 是执行该帧 `action` 之前的状态，
+与积木采集器和 `sample_trajectory` 的约定一致。
 
 物体位姿取自四个时点 `initial`、`close_end`、`open_start` 和
 `settled_sample`，每个时点的帧号以当前回合为起点。`close_phase_frames`、
@@ -178,8 +184,9 @@ print("Fresh planned candidates", len(plan["episodes"]), "plan", dest)
 PY
 ```
 
-审核候选布局后，用现有采集器运行有限规模的试采，并生成对应清单。如果单 worker
-的原生元数据把全部回合列在 `train` 下，清单仍使用 `collection.json` 中的实际划分。
+审核候选布局后，用现有采集器运行有限规模的试采，并生成对应清单。清单使用
+`collection.json` 中逐回合的划分；当留出格在各分片间交错时，原生元数据可能使用
+单一的 `all` 区间。
 
 ```bash
 DEADLINE=$(($(date +%s) + 1200))

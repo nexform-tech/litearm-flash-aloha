@@ -205,6 +205,7 @@ python scripts/finalize_bus_table_collection.py \
 每个 worker 使用互不相同的 `--worker-index` 和同一份计划并行采集，各自在
 `worker<n>/lerobot_v3` 写入一个 v3 分片。汇总脚本合并非空分片，回读验证原生数据集，
 并写出 `initial_positions/initial_positions_overview.png`、计划阶段的
-`layout_overview.png`、`layout_coverage.png`，以及记录全部接受与拒绝 seed 的
-`collection.json`。`--deadline` 按本地时间或 epoch 秒停止启动新回合，
+`layout_overview.png`、`layout_coverage.png`，记录全部接受与拒绝 seed 的
+`collection.json`，以及 `lerobot_v3/meta/` 下的场景快照、回合目录和来源目录。
+`--deadline` 按本地时间或 epoch 秒停止启动新回合，
 `--episode-timeout-s` 限制单个 seed 的路径搜索时长。

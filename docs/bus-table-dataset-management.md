@@ -76,7 +76,7 @@ superimposed on decoded `front` frames.
 
 | Artifact in the run | Use |
 | --- | --- |
-| `lerobot_v3/` | Native data, the release scene in `meta/bus_table_scene.json`, the source catalog, and the 220 copied traces |
+| `lerobot_v3/` | Native data, the scene snapshot in `meta/bus_table_scene.json`, the per-episode catalog in `meta/bus_table_episodes.jsonl`, and the source catalog in `meta/bus_table_sources.json`. Traces stay under `worker*/traces` and are referenced by the catalog. |
 | `inventory/inventory_manifest.json` | Inventory schema revision, scene and sampler IDs, input checksums, state/action units, counts and duplicate diagnostics |
 | `inventory/episodes.jsonl` | One record for each episode, with provenance, seed, layout ID, split, merged frame ranges, video offsets, control, planner, phases, and motion |
 | `inventory/episode_objects.parquet` | One record for each object in each episode, with four measured poses and camera projections, grasp rank, lift, and basket coordinates |
@@ -84,6 +84,14 @@ superimposed on decoded `front` frames.
 | `inventory/coverage.json` | Per-object and per-split orientation marginals, XY and XY × yaw coverage, attempted/accepted counts, grasp-order counts, and motion ranges |
 | `inventory/orientation_examples.png` | Example first-frame projections for the spoon and plate |
 | `inventory/inputs/<source run>/` | Independent snapshots of each source collection manifest and layout plan |
+
+The per-episode `split` in `meta/bus_table_episodes.jsonl` is authoritative. A
+held-out spatial cell can interleave with training episodes across worker
+shards, so the finalizer writes `{"all": "0:N"}` to `meta/info.json` when the
+splits are not contiguous and native `train` and `test` spans when every split
+forms one continuous block. The collector records observation-before-action:
+`observation.state` is the state before the pending `action` is applied, matching
+the cube collector and `sample_trajectory`.
 
 The four object pose samples are `initial`, `close_end`, `open_start`,
 and `settled_sample`. Their frame numbers are local to the episode.
@@ -247,9 +255,9 @@ PY
 ```
 
 After reviewing the proposed layouts, collect a bounded pilot with the
-existing collector and create its inventory. The split recorded in
-`collection.json` controls the inventory even if the single-worker native
-metadata places every row under `train`.
+existing collector and create its inventory. The inventory uses the
+per-episode split recorded in `collection.json`; the native metadata may use a
+single `all` span when the held-out cell interleaves across shards.
 
 ```bash
 DEADLINE=$(($(date +%s) + 1200))

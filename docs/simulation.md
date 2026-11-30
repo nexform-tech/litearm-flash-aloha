@@ -241,6 +241,7 @@ Run one process per worker with disjoint `--worker-index` values and the same
 plan. Each worker writes a v3 shard under `worker<n>/lerobot_v3`; the
 finalizer aggregates the non-empty shards, verifies the native read-back, and
 writes `initial_positions/initial_positions_overview.png`, the planned
-`layout_overview.png`, `layout_coverage.png`, and `collection.json` with every
-accepted and rejected seed. `--deadline` stops new episodes at the given local
+`layout_overview.png`, `layout_coverage.png`, `collection.json` with every
+accepted and rejected seed, and the scene snapshot, episode catalog, and source
+catalog under `lerobot_v3/meta/`. `--deadline` stops new episodes at the given local
 time or epoch seconds, and `--episode-timeout-s` bounds one seed's route search.
