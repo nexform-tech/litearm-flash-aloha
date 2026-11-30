@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deployment trace</title>
+  <link rel="stylesheet" href="/viewer.css">
+  <script type="module" src="/viewer.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div>
+      <h1>Deployment trace</h1>
+      <p id="run-context">Loading trace…</p>
+    </div>
+    <span id="connection" class="indicator" role="status">Connecting</span>
+  </header>
+  <main>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section class="metrics" aria-label="Latency summary">
+      <div><span id="query-metric-label">Inference P95</span><strong id="inference-metric">—</strong></div>
+      <div><span>Observation to execution P95</span><strong id="end-to-end-metric">—</strong></div>
+      <div><span>Commands consumed</span><strong id="commands-metric">—</strong></div>
+      <div><span>Trace events lost</span><strong id="loss-metric">—</strong></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>Execution timeline</h2>
+        <div class="toolbar">
+          <label>Episode <select id="episode" aria-label="Episode"></select></label>
+          <label>Window <select id="window">
+            <option value="0">Entire episode</option><option value="5000">5 s</option>
+            <option value="2000" selected>2 s</option><option value="500">500 ms</option>
+          </select></label>
+          <button id="play" type="button">Play</button>
+          <button id="follow" type="button" aria-pressed="false">Follow latest</button>
+        </div>
+      </div>
+      <canvas id="timing" aria-label="Observation, inference, chunk, command and feedback events"></canvas>
+      <div class="scrub">
+        <input id="cursor" type="range" min="0" max="1" value="0" step="1" aria-label="Playback time">
+        <output id="cursor-time" for="cursor">0.000 s</output>
+      </div>
+    </section>
+
+    <div class="columns">
+      <section class="panel">
+        <div class="section-head">
+          <h2>Action chunks</h2>
+          <div class="toolbar pagination">
+            <button id="older" type="button">Earlier</button>
+            <small id="page">—</small>
+            <button id="newer" type="button">Later</button>
+          </div>
+        </div>
+        <div class="legend" aria-label="Action step states">
+          <span><i class="executed"></i>Executed</span>
+          <span><i class="blended"></i>Blended</span>
+          <span><i class="pending"></i>Pending</span>
+          <span><i class="discarded"></i>Discarded</span>
+          <span><i class="sent"></i>Dispatched only</span>
+          <span><i class="unknown"></i>Unknown</span>
+          <span><i class="execution-edge"></i>Execution boundary</span>
+        </div>
+        <div id="chunks" class="chunk-list"></div>
+      </section>
+      <section class="panel inspector">
+        <h2 id="detail-title">Step details</h2>
+        <div id="detail"></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>Joint and gripper signals</h2>
+        <div class="toolbar">
+          <label>Channel <select id="channel"></select></label>
+          <label id="signal-group-control" hidden>Units <select id="signal-group">
+            <option value="action">Commands</option><option value="feedback">Feedback</option>
+          </select></label>
+        </div>
+      </div>
+      <div class="legend signals-legend">
+        <span id="legend-prediction"><i class="prediction"></i>Selected prediction</span>
+        <span id="legend-command"><i class="command"></i>Dispatched command</span>
+        <span id="legend-feedback"><i class="measurement"></i>Measured feedback</span>
+      </div>
+      <canvas id="signals" aria-label="Selected joint or gripper values over time"></canvas>
+    </section>
+  </main>
+</body>
+</html>
