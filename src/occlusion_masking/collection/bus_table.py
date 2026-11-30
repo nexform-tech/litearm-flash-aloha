@@ -160,6 +160,48 @@ def select_layout_plan(config: dict, sizes_m: dict, pool_size: int, count: int,
     return {"pool_size": pool_size, "episodes": episodes, "layouts": selected_layouts}
 
 
+def merge_shard_summaries(summaries: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Combine worker summaries and reindex accepted episodes across shards."""
+    accepted, rejected = [], []
+    for summary in summaries:
+        for episode in summary["accepted"]:
+            accepted.append({**episode, "dataset_episode": len(accepted)})
+        rejected.extend(summary["rejected"])
+    return accepted, rejected
+
+
+def contiguous_splits(rows: list[dict]) -> dict[str, str] | None:
+    """Return native split spans when every split is one contiguous block.
+
+    A held-out cell can interleave with training episodes across shards. The
+    native ``splits`` field only accepts ``start:end`` spans, so callers fall
+    back to a single ``all`` span and treat the episode catalog as authoritative.
+    """
+    spans = {}
+    start = 0
+    for index in range(1, len(rows) + 1):
+        if index == len(rows) or rows[index]["split"] != rows[start]["split"]:
+            split = rows[start]["split"]
+            if split in spans:
+                return None
+            spans[split] = f"{start}:{index}"
+            start = index
+    return spans
+
+
+def write_dataset_metadata(meta_dir: Path, config: dict, accepted: list[dict],
+                           sources: list[dict]) -> dict[str, str]:
+    """Write the scene snapshot, the episode catalog, and the source catalog."""
+    meta_dir.mkdir(parents=True, exist_ok=True)
+    scene = meta_dir / "bus_table_scene.json"
+    scene.write_text(json.dumps(config, indent=2) + "\n")
+    catalog = meta_dir / "bus_table_episodes.jsonl"
+    catalog.write_text("".join(json.dumps(row, allow_nan=False) + "\n" for row in accepted))
+    source_file = meta_dir / "bus_table_sources.json"
+    source_file.write_text(json.dumps(sources, indent=2) + "\n")
+    return {"scene": str(scene), "catalog": str(catalog), "sources": str(source_file)}
+
+
 def _mapping(config: dict, sizes_m: dict):
     table = config["table"]
     center = np.asarray(table["center_xy"], dtype=float)
@@ -381,9 +423,12 @@ def collect(args) -> dict:
         started = time.monotonic()
         failure = None
         layout = None
-        trace = {"time": [], "state": [], "action": [], "phase": [], "tcp": [], "force": [], "qpos": []}
+        trace = {"time": [], "state": [], "action": [], "phase": [], "object": [],
+                 "tcp": [], "force": [], "qpos": []}
         next_frame = 0
         renderer = None
+        pilot = None
+        plan_picks = []
         signal.alarm(int(args.episode_timeout_s))
         try:
             xml, assets = build_scene_xml(config, asset_root, args.robot_xml, seed=seed)
@@ -418,6 +463,7 @@ def collect(args) -> dict:
                 trace["state"].append(state)
                 trace["action"].append(action)
                 trace["phase"].append(phase)
+                trace["object"].append("" if body_id is None else model.body(int(body_id)).name)
                 trace["tcp"].append(data.site("tcp").xpos.copy())
                 trace["force"].append(np.asarray(forces, dtype=float))
                 trace["qpos"].append(data.qpos.copy())
@@ -445,6 +491,8 @@ def collect(args) -> dict:
             "success": failure is None, "failure": failure,
             "simulation_time_s": float(trace["time"][-1]) if trace["time"] else 0.0,
             "frames": len(trace["time"]), "wall_time_s": elapsed,
+            "order": [pick.name for pick in plan_picks],
+            "events": [] if pilot is None else list(pilot.events),
         }
         if failure is None:
             writer.save_episode()
@@ -453,9 +501,11 @@ def collect(args) -> dict:
                 name, time=np.asarray(trace["time"], dtype=np.float32),
                 state=np.asarray(trace["state"], dtype=np.float32),
                 action=np.asarray(trace["action"], dtype=np.float32),
-                phase=np.asarray(trace["phase"]), tcp=np.asarray(trace["tcp"]),
-                force=np.asarray(trace["force"]), qpos=np.asarray(trace["qpos"]),
-                layout=json.dumps(layout), seed=seed, split=planned["split"],
+                phase=np.asarray(trace["phase"]), object=np.asarray(trace["object"], dtype=str),
+                tcp=np.asarray(trace["tcp"]), force=np.asarray(trace["force"]),
+                qpos=np.asarray(trace["qpos"]), order=np.asarray(row["order"], dtype=str),
+                events=json.dumps(row["events"]), layout=json.dumps(layout),
+                seed=seed, split=planned["split"],
             )
             row["trace"] = str(name)
             accepted.append(row)

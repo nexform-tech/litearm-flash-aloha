@@ -209,6 +209,9 @@ class BusTablePilot:
         model, data = self.model, self.data
         desired_velocity = (command[:7] - self.command[:7]) * self.rate_hz
         self.command = command
+        # Capture the observation before advancing the state, so each recorded
+        # row pairs the current state with the command that will act on it.
+        self.observe(phase, None if phase == "extract" else target_body, data, command, self.forces)
         data.ctrl[:7] = np.clip(
             data.qfrc_bias[:7] + ARM_KP * (command[:7] - data.qpos[:7])
             + ARM_KD * (desired_velocity - data.qvel[:7]), -60, 60,
@@ -252,7 +255,6 @@ class BusTablePilot:
                 raise PilotError(f"{phase} contact {names} at {data.time:.3f} s ({force:.2f} N)")
         self.loaded_steps = self.loaded_steps + 1 if np.all(self.forces >= 0.8) else 0
         self.clear_steps = self.clear_steps + 1 if not self.forces.any() else 0
-        self.observe(phase, None if phase == "extract" else target_body, data, command, self.forces)
 
     def _follow(self, waypoints, target_body=None, allow_pad_contact=False):
         phases, knots, times = zip(*waypoints, strict=True)

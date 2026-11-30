@@ -7,12 +7,16 @@ import pytest
 
 pytest.importorskip("cv2")
 
+import occlusion_masking.control.bus_table as control_bus_table
 from occlusion_masking.collection.bus_table import (
+    contiguous_splits,
     layout_feature,
     load_sizes,
+    merge_shard_summaries,
     select_layout_plan,
     spatial_cell,
     write_coverage_overview,
+    write_dataset_metadata,
     write_layout_overview,
 )
 
@@ -87,3 +91,77 @@ def test_overviews_are_written(config, sizes, tmp_path):
     assert (tmp_path / "coverage.png").stat().st_size > 1000
     assert set(stats) == set(config["objects"])
     assert all(item["occupied_bins"] <= 16 for item in stats.values())
+
+
+def test_two_shard_summaries_preserve_plan_order_and_reindex_episodes():
+    first = {
+        "worker_index": 0,
+        "accepted": [{"seed": 3, "split": "train", "order": ["plate", "bowl"]}],
+        "rejected": [{"seed": 4, "split": "train"}],
+    }
+    second = {
+        "worker_index": 1,
+        "accepted": [{"seed": 5, "split": "test", "order": ["mug", "spoon"]}],
+        "rejected": [],
+    }
+    accepted, rejected = merge_shard_summaries([first, second])
+    assert [row["dataset_episode"] for row in accepted] == [0, 1]
+    assert [row["seed"] for row in accepted] == [3, 5]
+    assert [row["order"] for row in accepted] == [["plate", "bowl"], ["mug", "spoon"]]
+    assert rejected == [{"seed": 4, "split": "train"}]
+
+
+def test_finalizer_metadata_writes_catalog_scene_and_sources(tmp_path):
+    accepted = [{"dataset_episode": 0, "seed": 3, "split": "train",
+                 "order": ["plate"], "events": []}]
+    sources = [{"worker_index": 0, "repo_id": "local/w0", "accepted": 1, "rejected": 0}]
+    config = {"objects": {}, "spawn": {}}
+    paths = write_dataset_metadata(tmp_path / "meta", config, accepted, sources)
+    assert json.loads((tmp_path / "meta" / "bus_table_scene.json").read_text()) == config
+    assert [json.loads(line) for line in Path(paths["catalog"]).read_text().splitlines()] == accepted
+    assert json.loads(Path(paths["sources"]).read_text()) == sources
+
+
+def test_contiguous_splits_require_unbroken_blocks():
+    assert contiguous_splits([{"split": "train"}, {"split": "train"}, {"split": "test"}]) == {
+        "train": "0:2", "test": "2:3",
+    }
+    assert contiguous_splits([{"split": "train"}, {"split": "test"}, {"split": "train"}]) is None
+    assert contiguous_splits([]) == {}
+
+
+def test_bus_table_records_the_observation_before_stepping(monkeypatch):
+    stepped = [False]
+    seen = []
+    data = SimpleNamespace(
+        qfrc_bias=np.zeros(7), qpos=np.zeros(8), qvel=np.zeros(8), ctrl=np.zeros(8),
+        contact=[], time=0.0,
+    )
+    pilot = object.__new__(control_bus_table.BusTablePilot)
+    pilot.model, pilot.data, pilot.rate_hz = object(), data, 1000.0
+    pilot.command = np.zeros(8)
+    pilot.pads, pilot.rim_bodies, pilot.arm_geoms = [], set(), set()
+    pilot.floor, pilot.geom_names = -1, {}
+    pilot.contact_force = np.zeros(6)
+    pilot.forces = np.zeros(2)
+    pilot.contact_points, pilot.supported = [], set()
+    pilot.loaded_steps = pilot.clear_steps = 0
+
+    def observe(phase, body_id, data, command, forces):
+        seen.append((data.qpos.copy(), data.time, command.copy(), stepped[0]))
+
+    def fake_step(model, data):
+        stepped[0] = True
+        data.qpos[:] = 9.0
+        data.time += 0.001
+
+    pilot.observe = observe
+    monkeypatch.setattr(control_bus_table.mujoco, "mj_step", fake_step)
+    command = np.r_[np.ones(7), 0.01]
+    pilot._step(command, "hover")
+    assert len(seen) == 1
+    qpos, time, recorded, was_stepped = seen[0]
+    assert not was_stepped
+    np.testing.assert_allclose(qpos, np.zeros(8))
+    assert time == 0.0
+    np.testing.assert_allclose(recorded, command)

@@ -18,7 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from occlusion_masking.collection.bus_table import (  # noqa: E402
+    contiguous_splits,
+    merge_shard_summaries,
     write_coverage_overview,
+    write_dataset_metadata,
     write_layout_overview,
 )
 
@@ -46,11 +49,7 @@ def main() -> None:
     rows = shard_rows(root)
     if not rows:
         raise SystemExit(f"no worker summaries under {root}")
-    accepted = []
-    for row in rows:
-        for episode in row["accepted"]:
-            accepted.append({**episode, "dataset_episode": len(accepted)})
-    rejected = [episode for row in rows for episode in row["rejected"]]
+    accepted, rejected = merge_shard_summaries(rows)
     for row in rows:
         print(f"worker {row['worker_index']}: {len(row['accepted'])} accepted, "
               f"{len(row['rejected'])} rejected", flush=True)
@@ -72,6 +71,22 @@ def main() -> None:
             aggr_root=destination,
         )
         print(f"aggregated {len(sources)} shards in {time.monotonic() - started:.1f}s", flush=True)
+
+    meta_dir = destination / "meta"
+    source_catalog = [
+        {
+            "worker_index": row["worker_index"], "repo_id": row["repo_id"],
+            "root": str(root / f"worker{row['worker_index']}"),
+            "accepted": len(row["accepted"]), "rejected": len(row["rejected"]),
+            "dataset_episodes": row["total_episodes"],
+        }
+        for row in rows
+    ]
+    metadata = write_dataset_metadata(meta_dir, config, accepted, source_catalog)
+    splits = contiguous_splits(accepted)
+    if splits is None:
+        # The held-out cell can interleave with training episodes across shards.
+        splits = {"all": f"0:{len(accepted)}"}
 
     # Provenance and distribution evidence travel with the dataset.
     overview_dir = root / "initial_positions"
@@ -111,7 +126,9 @@ def main() -> None:
         "action_units": rows[0]["action_units"],
         "gripper_note": "gripper.pos is the simulated LiteGrip slide travel in metres; "
                          "the seven arm entries are radians",
-        "plan": str(args.plan.expanduser().resolve()),
+        "plan": str(args.plan.expanduser().resolve()), "splits": splits,
+        "catalog": metadata["catalog"], "scene_snapshot": metadata["scene"],
+        "source_catalog": metadata["sources"],
         "accepted_count": len(accepted), "rejected_count": len(rejected),
         "split_counts": {split: sum(row["split"] == split for row in accepted)
                          for split in ("train", "test")},
@@ -125,11 +142,15 @@ def main() -> None:
     (root / "collection.json").write_text(json.dumps(collection, indent=2) + "\n")
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    from lerobot.datasets.utils import write_info
     dataset = LeRobotDataset(args.repo_id, root=destination)
+    dataset.meta.info["splits"] = splits
+    write_info(dataset.meta.info, destination)
     sample = dataset[0]
     validation = {
         "repo_id": args.repo_id, "root": str(destination),
         "num_episodes": dataset.num_episodes, "num_frames": len(dataset),
+        "splits": splits, "catalog": metadata["catalog"],
         "features": {key: value for key, value in dataset.features.items()},
         "sample_keys": sorted(sample),
         "sample_state_shape": list(sample["observation.state"].shape),

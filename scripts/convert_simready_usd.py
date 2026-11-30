@@ -36,16 +36,40 @@ import numpy as np
 try:
     import trimesh
     from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
+    _CONVERSION_IMPORT_ERROR = None
 except ModuleNotFoundError as error:  # pragma: no cover - environment guidance
-    raise SystemExit(
-        "the asset conversion environment is missing a dependency: "
-        f"{error.name}. Install usd-core, trimesh, and scipy in a separate "
-        "environment, then rerun this script."
-    ) from error
+    trimesh = None
+    Usd = UsdGeom = UsdPhysics = UsdShade = None
+    _CONVERSION_IMPORT_ERROR = error
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = ROOT / "configs/bus_table_scene.json"
 TEXTURE_PLACEHOLDER = (1.0, 1.0, 1.0)
+
+
+def require_conversion_dependencies() -> None:
+    """Fail at use time so tests can import the transform helper without USD."""
+    if _CONVERSION_IMPORT_ERROR is not None:
+        raise SystemExit(
+            "the asset conversion environment is missing a dependency: "
+            f"{_CONVERSION_IMPORT_ERROR.name}. Install usd-core, trimesh, and "
+            "scipy in a separate environment, then rerun this script."
+        )
+
+
+def world_points(points, transform) -> np.ndarray:
+    """Apply a USD local-to-world transform to ``(N, 3)`` points.
+
+    ``Gf.Matrix4d`` uses the row-vector convention: the translation lives in
+    the last row, so a homogeneous point transforms as ``p_h @ transform``.
+    """
+    points = np.asarray(points, dtype=float)
+    transform = np.asarray(transform, dtype=float)
+    if points.ndim != 2 or points.shape[1] != 3:
+        raise ValueError("points must be an (N, 3) array")
+    if transform.shape != (4, 4):
+        raise ValueError("transform must be a 4 x 4 matrix")
+    return (np.c_[points, np.ones(len(points))] @ transform)[:, :3]
 
 
 def safe_name(value: str) -> str:
@@ -98,7 +122,7 @@ def collect_meshes(stage, fallback_color, *, collision_parts: bool = False) -> l
         if not len(points) or not len(counts) or not len(indices):
             continue
         transform = np.asarray(cache.GetLocalToWorldTransform(prim), dtype=float)
-        world = (transform @ np.c_[points, np.ones(len(points))].T).T[:, :3]
+        world = world_points(points, transform)
         triangles = []
         offset = 0
         for count in counts:
@@ -128,6 +152,7 @@ def write_obj(path: Path, points: np.ndarray, triangles: np.ndarray) -> None:
 
 
 def export_asset(name: str, spec: dict, source_root: Path, out_root: Path, *, collision_parts: bool = False) -> dict:
+    require_conversion_dependencies()
     usd_path = source_root / spec["path"]
     if not usd_path.is_file():
         raise SystemExit(
@@ -212,6 +237,7 @@ def export_asset(name: str, spec: dict, source_root: Path, out_root: Path, *, co
 
 
 def main() -> None:
+    require_conversion_dependencies()
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,

@@ -32,9 +32,10 @@ def sample_trajectory(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return absolute 8-channel commands and a phase per sample.
 
-    Positions and the gripper command are in radians. At each knot both
-    adjoining segments share velocity and zero acceleration. Componentwise
-    monotone interpolation keeps joint targets within their endpoint bounds.
+    Positions and the gripper command are in radians. The continuous quintic
+    reference joins each segment with shared velocity and zero acceleration.
+    Componentwise monotone interpolation keeps joint targets within their
+    endpoint bounds.
     """
     _, joints, openings = zip(*waypoints, strict=True)
     durations = np.asarray(durations, dtype=float)
@@ -62,7 +63,8 @@ def sample_joint_path(knots, durations, rate_hz, max_speed, max_accel) -> tuple[
 
     Position and limit units are per channel. Repeated positions create
     stationary intervals. Compatible slopes at adjoining knots share a
-    tangent, and the endpoints have zero velocity.
+    tangent, the continuous reference has zero acceleration at every knot,
+    and the path endpoints have zero velocity.
     """
     knots = np.asarray(knots, dtype=float)
     durations = np.asarray(durations, dtype=float)
