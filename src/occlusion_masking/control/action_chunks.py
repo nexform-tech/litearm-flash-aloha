@@ -58,27 +58,41 @@ class ActionChunkScheduler:
 
     @property
     def needs_chunk(self) -> bool:
-        return self._active is None or self._active.cursor >= self._window_end
+        return self.remaining_steps == 0
+
+    @property
+    def remaining_steps(self) -> int:
+        return max(0, self._window_end - self._active.cursor) if self._active is not None else 0
+
+    @property
+    def remaining_horizon(self) -> int:
+        return len(self._active.values) - self._active.cursor if self._active is not None else 0
 
     def replace(self, chunk_id: str, actions: np.ndarray, *, generation: int,
-                request_order: int) -> tuple[bool, list[ChunkDiscard]]:
+                request_order: int, elapsed_steps: int = 0,
+                reserve_steps: int = 0) -> tuple[bool, list[ChunkDiscard]]:
+        if min(elapsed_steps, reserve_steps) < 0:
+            raise ValueError("elapsed and reserved steps must be nonnegative")
         values = np.asarray(actions)
         if values.ndim != 2 or not all(values.shape) or not np.isfinite(values).all():
             raise ValueError("an action chunk must contain finite [steps, channels] values")
         if generation != self.generation or request_order <= self._request_order:
             reason = "stale_generation" if generation != self.generation else "superseded_response"
             return False, [ChunkDiscard(chunk_id, 0, len(values), reason)]
-        if len(values) <= self.lookahead_steps:
-            return False, [ChunkDiscard(chunk_id, 0, len(values), "lookahead_outside_chunk")]
+        start = elapsed_steps + self.lookahead_steps
+        end = min(len(values) - reserve_steps, start + self.execute_steps)
+        if end <= start:
+            reason = "insufficient_horizon" if elapsed_steps or reserve_steps else "lookahead_outside_chunk"
+            return False, [ChunkDiscard(chunk_id, 0, len(values), reason)]
         previous = self._active
         if previous is not None and values.shape[1] != previous.values.shape[1]:
             raise ValueError("action channels changed within an episode")
 
         discarded = self._discard_overlap("replaced")
-        start = self.lookahead_steps
-        end = min(len(values), start + self.execute_steps)
-        if start:
-            discarded.append(ChunkDiscard(chunk_id, 0, start, "lookahead"))
+        if elapsed_steps:
+            discarded.append(ChunkDiscard(chunk_id, 0, elapsed_steps, "expired_prediction"))
+        if self.lookahead_steps:
+            discarded.append(ChunkDiscard(chunk_id, elapsed_steps, start, "lookahead"))
         overlap = 0
         if previous is not None:
             overlap = min(self.blend_steps, len(previous.values) - previous.cursor, end - start)
@@ -92,9 +106,9 @@ class ActionChunkScheduler:
         self._request_order = request_order
         return True, discarded
 
-    def take(self) -> ScheduledAction:
+    def take(self, *, allow_tail: bool = False) -> ScheduledAction:
         active = self._active
-        if active is None or active.cursor >= self._window_end:
+        if active is None or active.cursor >= (len(active.values) if allow_tail else self._window_end):
             raise RuntimeError("the execution window has no next action")
         index = active.cursor
         active.cursor += 1

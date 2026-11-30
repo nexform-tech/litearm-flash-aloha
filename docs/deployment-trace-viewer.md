@@ -76,7 +76,7 @@ CATALOG="data/bus_table_mujoco_balanced_20261129.F6UDulIG/cumulative_lerobot_v3/
 TRACE_RUN="$(mktemp -d "$PWD/data/bus-table-trace.XXXXXXXX")"
 MUJOCO_GL=egl python scripts/eval_policy_bus_table.py \
   --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
-  --device cuda --max-steps 1200 --n-action-steps 16 \
+  --device cuda --inference-mode sync --max-steps 1200 --n-action-steps 16 \
   --lookahead-steps 2 --blend-steps 4 --trace --out "$TRACE_RUN/trace_on"
 ```
 
@@ -96,5 +96,41 @@ timing settings, omit `--trace`, and set `--out "$TRACE_RUN/trace_off"`.
 Compare `control_loop_period_ms` in the two `result.json` files. The target
 period is derived from the configured control rate. Reported periods are
 sampled execution-loop intervals on the host.
+
+## 4. Compare asynchronous action execution
+
+From the repository root, use the same checkpoint, catalog, and output root
+as in section 3. The command uses the archived episode's scheduling settings
+for comparison.
+
+```bash
+MUJOCO_GL=egl python scripts/eval_policy_bus_table.py \
+  --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
+  --device cuda --inference-mode async --max-steps 1200 --n-action-steps 16 \
+  --lookahead-steps 2 --blend-steps 4 --trace --out "$TRACE_RUN/async"
+python scripts/view_deployment_trace.py --run "$TRACE_RUN/async/episode_0467/timeline"
+```
+
+After the first chunk is ready, async mode uses the wall-clock period from
+`--fps`. A single background request prepares the next chunk while the
+controller advances physics. The automatic prefetch lead uses the startup
+latency until background measurements are available. It then budgets the
+rolling P95 from observation capture to chunk readiness plus one control
+period. Use `--prefetch-lead-steps` to supply a measured budget explicitly.
+
+`--n-action-steps` caps the execution window. The runner fits it within each
+returned chunk after accounting for elapsed control steps, the extra
+`--lookahead-steps` offset, and the `--blend-steps` overlap reservation. At a
+handoff, sigmoid weights combine predictions for the same control step.
+If the next chunk arrives late, the runner uses the valid tail for up to
+the estimated or configured lead budget. It ends the rollout with
+`action_buffer_exhausted` when the budget or horizon runs out.
+
+Check `command_period_ms`, `missed_control_ticks`, `buffer_underruns`, and
+`tail_steps` in each async `result.json`. It also lists the observed prefetch
+leads, execution windows, and returned chunk lengths. In the timeline, check
+`command_consumed` events during inference and inspect both source indices
+and weights at each handoff. Each run saves its own `rollout.mp4` and raw
+events alongside the placement result.
 
 [Extension development guide](deployment-trace-development.md)
