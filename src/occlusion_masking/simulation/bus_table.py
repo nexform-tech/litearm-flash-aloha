@@ -18,6 +18,7 @@ CONTACT = (
     f'contype="1" conaffinity="1" group="{COLLISION_GROUP}" '
     'friction="0.9 0.02 0.0001" solref="0.004 1"'
 )
+BUS_TABLE_EXAMPLE_SEED = 219
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,20 @@ def footprints_separated(boxes: list[tuple[np.ndarray, np.ndarray]], gap_m: floa
         np.any(np.abs(center_a - center_b) - half_a - half_b >= gap_m)
         for (center_a, half_a), (center_b, half_b) in combinations(boxes, 2)
     )
+
+
+def oriented_footprints_separated(first, second, gap_m: float) -> bool:
+    """Check a sufficient projected clearance on the footprints' planar axes."""
+    center_a, axes_a, half_a, round_a = first
+    center_b, axes_b, half_b, round_b = second
+    delta = center_a - center_b
+    distance = np.linalg.norm(delta)
+    if distance <= gap_m:
+        return False
+    axes = np.column_stack((axes_a, axes_b, delta / distance))
+    support_a = 1.005 * half_a.max() if round_a else half_a @ np.abs(axes_a.T @ axes)
+    support_b = 1.005 * half_b.max() if round_b else half_b @ np.abs(axes_b.T @ axes)
+    return bool(np.any(np.abs(delta @ axes) - support_a - support_b >= gap_m))
 
 
 def sample_layout(config: dict, sizes_m: dict, seed: int) -> dict[str, SpawnPose]:
@@ -83,28 +98,58 @@ def sample_layout(config: dict, sizes_m: dict, seed: int) -> dict[str, SpawnPose
     source_hi = table_hi.copy()
     source_hi[1] = min(source_hi[1], divide_y)
     rng = np.random.default_rng(seed)
-    jitter = {}
+    common_bounds = spawn.get("center_bounds_xy_m")
+    if common_bounds is not None:
+        common_bounds = np.asarray(common_bounds, dtype=float)
+        if (common_bounds.shape != (2, 2) or not np.isfinite(common_bounds).all()
+                or np.any(common_bounds[:, 0] >= common_bounds[:, 1])):
+            raise ValueError("invalid shared bus-table spawn bounds")
+    bounds = {}
     names = sorted(objects)
     for name in names:
         spec = objects[name]
-        spread = np.array([*spec["xy_jitter_m"], spec["yaw_jitter_deg"]], dtype=float)
-        if not np.isfinite(spread).all() or np.any(spread < 0):
+        yaw_jitter = float(spec["yaw_jitter_deg"])
+        if not np.isfinite(yaw_jitter) or yaw_jitter < 0:
             raise ValueError(f"invalid bus-table spawn jitter for {name}")
-        jitter[name] = spread
+        pos = nominal[name]
+        if common_bounds is None:
+            spread = np.asarray(spec["xy_jitter_m"], dtype=float)
+            if not np.isfinite(spread).all() or np.any(spread < 0):
+                raise ValueError(f"invalid bus-table spawn jitter for {name}")
+            xy_bounds = np.asarray(pos.pos_xy_m)[:, None] + spread[:, None] * [-1, 1]
+        else:
+            xy_bounds = common_bounds
+        bounds[name] = np.vstack((xy_bounds, [pos.yaw_deg - yaw_jitter, pos.yaw_deg + yaw_jitter]))
 
+    draws_per_item = 1
+    if common_bounds is not None:
+        names.sort(key=lambda name: (-sizes_m[name][0] * sizes_m[name][1], name))
+        draws_per_item = 32
     for _ in range(max_attempts):
         poses = {}
         boxes = []
         for name in names:
-            delta_x, delta_y, delta_yaw = rng.uniform(-jitter[name], jitter[name])
-            pos = nominal[name]
-            center = np.asarray(pos.pos_xy_m) + [delta_x, delta_y]
-            yaw = float(pos.yaw_deg + delta_yaw)
-            half = footprint_half_extents(sizes_m[name], yaw, objects[name].get("round_footprint", False))
-            boxes.append((center, half))
-            poses[name] = SpawnPose(tuple(center.tolist()), yaw)
-        if (all(np.all(center - half >= table_lo) and np.all(center + half <= source_hi)
-                for center, half in boxes) and footprints_separated(boxes, gap)):
+            is_round = objects[name].get("round_footprint", False)
+            for _ in range(draws_per_item):
+                center_x, center_y, yaw = rng.uniform(bounds[name][:, 0], bounds[name][:, 1])
+                center = np.array([center_x, center_y])
+                half = footprint_half_extents(sizes_m[name], yaw, is_round)
+                if np.any(center - half < table_lo) or np.any(center + half > source_hi):
+                    continue
+                if common_bounds is not None:
+                    box = (center, rotate_xy(yaw), np.asarray(sizes_m[name][:2]) / 2, is_round)
+                    if not all(oriented_footprints_separated(box, other, gap) for other in boxes):
+                        continue
+                else:
+                    box = (center, half)
+                    if not footprints_separated([*boxes, box], gap):
+                        continue
+                boxes.append(box)
+                poses[name] = SpawnPose(tuple(center.tolist()), float(yaw))
+                break
+            else:
+                break
+        if len(poses) == len(objects):
             return poses
     raise ValueError(f"no valid bus-table layout for seed {seed} in {max_attempts} attempts")
 
@@ -136,6 +181,24 @@ def assign_xml_group(xml: str, tag: str, name: str, group: int) -> str:
         return f'{head} group="{group}"{match.group(2)}'
 
     return pattern.sub(replace, xml, count=1)
+
+
+def insert_body_child(xml: str, body_name: str, child_xml: str) -> str:
+    """Add one MJCF child element to the first body with this exact name."""
+    pattern = re.compile(rf'(<body\b(?=[^>]*\bname="{re.escape(body_name)}")[^>]*>)')
+    if not pattern.search(xml):
+        raise ValueError(f"robot MJCF lacks the body {body_name} for a mounted camera")
+    return pattern.sub(lambda match: f"{match.group(1)}\n    {child_xml}", xml, count=1)
+
+
+def camera_xml(name: str, camera: dict) -> str:
+    """Build one MJCF camera that looks from ``pos`` toward ``target``."""
+    up = camera.get("up", (0.0, 0.0, 1.0))
+    quat = lookat_quat(camera["pos"], camera["target"], up)
+    return (
+        f'<camera name="{name}" pos="{xml_values(camera["pos"])}" '
+        f'quat="{xml_values(quat)}" fovy="{camera["fovy"]}" />'
+    )
 
 
 def load_manifest(asset_root: Path, name: str) -> dict:
@@ -332,7 +395,6 @@ def build_scene_xml(config: dict, asset_root: Path, robot_xml: Path, *, seed: in
         f'  <geom name="basket_wall_yn" type="box" pos="0 {-hy + wall:.6f} {bz / 2.0:.6f}" '
         f'size="{hx:.6f} {wall:.6f} {bz / 2.0:.6f}" {CONTACT} />',
     ])
-    release_boxes = []
     for name, spec in config["objects"].items():
         if "release" not in spec:
             continue
@@ -342,7 +404,6 @@ def build_scene_xml(config: dict, asset_root: Path, robot_xml: Path, *, seed: in
         half = footprint_half_extents(sizes_m[name], yaw, spec.get("round_footprint", False))
         if np.any(np.abs(xy) + half >= basket_inner_half):
             raise ValueError(f"{name} release footprint does not fit inside the basket")
-        release_boxes.append((xy, half))
         pad_x, pad_y, pad_z = grasp["pad_center_m"]
         pad_xy = xy + rotate_xy(yaw) @ [pad_x, pad_y]
         bottom_z = release.get("bottom_z_m", bz + basket["release_clearance_m"])
@@ -352,8 +413,6 @@ def build_scene_xml(config: dict, asset_root: Path, robot_xml: Path, *, seed: in
             f"{name}_release", (*pad_xy, bottom_z + pad_z),
             yaw + grasp["yaw_deg"],
         ))
-    if not footprints_separated(release_boxes, 0.0):
-        raise ValueError("bus-table release footprints overlap inside the basket")
     world.append("</body>")
 
     for name, spec in config["objects"].items():
@@ -393,12 +452,13 @@ def build_scene_xml(config: dict, asset_root: Path, robot_xml: Path, *, seed: in
         world.append("</body>")
 
     for name, camera in config["cameras"].items():
-        quat = lookat_quat(camera["pos"], camera["target"])
-        world.append(
-            f'<camera name="{name}" pos="{camera["pos"][0]} {camera["pos"][1]} {camera["pos"][2]}" '
-            f'quat="{quat[0]:.6f} {quat[1]:.6f} {quat[2]:.6f} {quat[3]:.6f}" '
-            f'fovy="{camera["fovy"]}" />'
-        )
+        mount = camera.get("mount", "world")
+        if mount == "world":
+            world.append(camera_xml(name, camera))
+        elif mount == "gripper":
+            xml = insert_body_child(xml, "grip_base_link", camera_xml(name, camera))
+        else:
+            raise ValueError(f"unsupported camera mount for {name}: {mount}")
     world.extend([
         '<light name="key" pos="0.6 -0.5 1.2" dir="-0.4 0.3 -1" directional="true" '
         'diffuse="0.75 0.75 0.75" />',

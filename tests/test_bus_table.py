@@ -7,10 +7,13 @@ import pytest
 
 mujoco = pytest.importorskip("mujoco")
 
+from occlusion_masking.control.bus_table_route import DropTarget, rank_routes, transfer_curve
 from occlusion_masking.simulation.bus_table import (
     build_scene_xml,
     footprint_half_extents,
+    oriented_footprints_separated,
     reset_scene,
+    rotate_xy,
     sample_layout,
 )
 from occlusion_masking.simulation.visibility import COLLISION_GROUP
@@ -45,6 +48,8 @@ def test_seeded_layouts_stay_separated_and_on_their_side(config, sizes):
     basket = config["basket"]
     edge = config["spawn"]["table_edge_margin_m"]
     gap = config["spawn"]["min_gap_m"]
+    center_bounds = np.asarray(config["spawn"]["center_bounds_xy_m"])
+    occupied_quadrants = {name: set() for name in config["objects"]}
     layouts = []
     for seed in range(128):
         layout = sample_layout(config, sizes, seed)
@@ -54,25 +59,66 @@ def test_seeded_layouts_stay_separated_and_on_their_side(config, sizes):
         for name, pose in layout.items():
             spec = config["objects"][name]
             center = np.array(pose.pos_xy_m)
-            half = footprint_half_extents(sizes[name], pose.yaw_deg, spec.get("round_footprint", False))
-            assert np.all(np.abs(center - spec["pos_xy"]) <= spec["xy_jitter_m"])
+            is_round = spec.get("round_footprint", False)
+            half = footprint_half_extents(sizes[name], pose.yaw_deg, is_round)
+            assert np.all(center >= center_bounds[:, 0]) and np.all(center <= center_bounds[:, 1])
+            occupied_quadrants[name].add(tuple(center > center_bounds.mean(axis=1)))
             assert abs(pose.yaw_deg - spec["yaw_deg"]) <= spec["yaw_jitter_deg"]
             assert np.all(np.abs(center - table["center_xy"]) + half + edge <= table["half_size_xy"])
             assert (basket["pos_xy"][1] - sizes["basket"][1] / 2) - (center[1] + half[1]) >= gap
             assert center[1] + half[1] <= config["spawn"]["divide_y_m"]
-            bounds.append((center, half))
-        for (center_a, half_a), (center_b, half_b) in combinations(bounds, 2):
-            assert np.max(np.abs(center_a - center_b) - half_a - half_b) >= gap
+            bounds.append((center, rotate_xy(pose.yaw_deg), sizes[name][:2] / 2, is_round))
+        for first, second in combinations(bounds, 2):
+            assert oriented_footprints_separated(first, second, gap)
     assert len(set(layouts)) == len(layouts)
+    assert all(len(quadrants) == 4 for quadrants in occupied_quadrants.values())
 
 
 def test_impossible_layout_fails_after_bounded_attempts(config, sizes):
     config["spawn"]["max_attempts"] = 2
-    for spec in config["objects"].values():
-        spec["pos_xy"] = [0.3, -0.14]
-        spec["xy_jitter_m"] = [0, 0]
+    config["spawn"]["center_bounds_xy_m"] = [[0.30, 0.31], [-0.15, -0.14]]
     with pytest.raises(ValueError, match="no valid bus-table layout for seed 13 in 2 attempts"):
         sample_layout(config, sizes, 13)
+
+
+def test_transfer_curve_blends_vertical_pickup_and_placement():
+    start = np.array([0.352, -0.208, 0.33])
+    end = np.array([0.264, 0.151, 0.37])
+    clear_start, clear_end, rise_m = 0.390, 0.410, 0.026
+    points, progress = transfer_curve(start, end, clear_start, clear_end, rise_m, [0, 0.1, 0.5, 0.9, 1])
+    np.testing.assert_allclose(points[[0, -1]], [start, end])
+    np.testing.assert_allclose(points[[1, 3], :2], [start[:2], end[:2]])
+    assert points[1, 2] > start[2] and points[3, 2] > end[2]
+    assert points[2, 2] == pytest.approx((clear_start + clear_end) / 2 + rise_m)
+    assert progress[2] == pytest.approx(0.5)
+
+    step = 1e-5
+    for join in (0.14, 0.34, 0.66, 0.86):
+        p, _ = transfer_curve(start, end, clear_start, clear_end, rise_m, join + step * np.arange(-2, 3))
+        left_velocity = (3 * p[2] - 4 * p[1] + p[0]) / (2 * step)
+        right_velocity = (-3 * p[2] + 4 * p[3] - p[4]) / (2 * step)
+        np.testing.assert_allclose(left_velocity, right_velocity, atol=1e-7)
+        left_acceleration = (p[2] - 2 * p[1] + p[0]) / step**2
+        right_acceleration = (p[4] - 2 * p[3] + p[2]) / step**2
+        np.testing.assert_allclose(left_acceleration, right_acceleration, atol=0.015)
+
+
+def test_route_considers_later_drops_before_choosing_first_slot():
+    def drop(index, name, x):
+        center = np.array([x, 0.16])
+        half = np.array([0.04, 0.04])
+        return DropTarget(index, name, center, half, center, center, half, 0.05, 0.04,
+                          np.r_[center, 0.32], np.eye(3), 0.39, 0.40)
+
+    grasps = {"bowl": np.array([0, -0.02, 0.28]), "mug": np.array([0.09, -0.05, 0.30])}
+    candidates = {"bowl": [drop(0, "bowl", 0.02), drop(1, "bowl", 0.13)],
+                  "mug": [drop(2, "mug", 0.02), drop(3, "mug", 0.50)]}
+    start = np.array([0, -0.025, 0.3])
+    ranked = rank_routes(start, grasps, candidates)
+    costs = {tuple(target.index for target in route): cost for cost, route in ranked}
+    assert tuple(target.index for target in ranked[0][1]) == (1, 2)
+    assert costs[1, 2] < costs[0, 3]
+    assert (0, 2) not in costs
 
 
 def test_compiled_scene_reset_clears_state_and_provides_contact_surfaces(config, tmp_path):
@@ -110,12 +156,17 @@ def test_compiled_scene_reset_clears_state_and_provides_contact_surfaces(config,
         '<geom type="sphere" size="0.01" /></body>'
         for i, joint in enumerate(joint_names)
     )
+    # The scene mounts the wrist camera on the gripper base body.
+    bodies += '<body name="grip_base_link" pos="0 0 0"><geom type="sphere" size="0.01" /></body>'
     robot.write_text(
         '<mujoco><default><geom contype="0" conaffinity="0" /></default>'
         f'<asset></asset><worldbody>{bodies}</worldbody></mujoco>'
     )
     xml, assets = build_scene_xml(config, tmp_path, robot, seed=13)
     model = mujoco.MjModel.from_xml_string(xml)
+    for name, camera in config["cameras"].items():
+        expected = "grip_base_link" if camera.get("mount") == "gripper" else "world"
+        assert model.body(model.camera(name).bodyid[0]).name == expected
     data = mujoco.MjData(model)
     layout = assets["layout"]
     reset_scene(model, data, config, layout)

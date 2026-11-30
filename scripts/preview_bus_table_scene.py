@@ -29,7 +29,7 @@ import cv2  # noqa: E402
 import mujoco  # noqa: E402
 import numpy as np  # noqa: E402
 
-from occlusion_masking.simulation.bus_table import build_scene_xml, reset_scene  # noqa: E402
+from occlusion_masking.simulation.bus_table import BUS_TABLE_EXAMPLE_SEED, build_scene_xml, reset_scene  # noqa: E402
 from occlusion_masking.simulation.visibility import (  # noqa: E402
     COLLISION_GROUP,
     OPERATOR_GROUP,
@@ -83,7 +83,8 @@ def main() -> None:
                         default=ROOT / "data/bus_table_scene_20261127_rim/assets")
     parser.add_argument("--robot-xml", type=Path,
                         default=ROOT.parent / "litearm-vla-sim/isaac_usd/mjcf/litearm7_gripper.xml")
-    parser.add_argument("--seed", type=int, default=0, help="nonnegative episode layout seed")
+    parser.add_argument("--seed", type=int, default=BUS_TABLE_EXAMPLE_SEED,
+                        help="nonnegative episode layout seed (default: %(default)s)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--width", type=int, default=960)
     parser.add_argument("--height", type=int, default=720)
