@@ -1,0 +1,120 @@
+{
+  "issue": 17,
+  "environment": {
+    "python": "3.10.22",
+    "lerobot": "0.4.4",
+    "mujoco": "3.15.0"
+  },
+  "cpu_regression": {
+    "passed": 43,
+    "host_cli_help_checks": 12
+  },
+  "mujoco_dataset_validation": {
+    "codebase_version": "v3.0",
+    "episodes": 2,
+    "frames": 297,
+    "fps": 30,
+    "robot_type": "litearm_grip_camera",
+    "rgb_size_wh": [
+      640,
+      480
+    ],
+    "split_cells": {
+      "train": 1,
+      "test": 1
+    },
+    "split_rows": {
+      "train": "0:1",
+      "test": "1:2"
+    },
+    "unique_start_positions": 2,
+    "action_state_timestamp_frame_indices_verified": true,
+    "video_checks": {
+      "observation.images.wrist": {
+        "decoded_frames": 297,
+        "shards": 1,
+        "max_pts_error_s": 0.0
+      },
+      "observation.images.front": {
+        "decoded_frames": 297,
+        "shards": 1,
+        "max_pts_error_s": 0.0
+      }
+    },
+    "lift_min_m": 0.08103890895609164,
+    "place_xy_p95_m": 0.001195284142551894,
+    "all_imported_episodes_success": true
+  },
+  "act_training": {
+    "device": "cpu",
+    "source_split": "train",
+    "episodes": 1,
+    "frames": 148,
+    "optimizer_steps": 1,
+    "checkpoint": "train/checkpoints/000001/pretrained_model",
+    "checkpoint_and_processors_reloaded": true
+  },
+  "act_archived_checkpoint_rollout": {
+    "episode": 36,
+    "split": "test",
+    "steps": 2,
+    "queries": 2,
+    "stop_reason": "maximum_steps",
+    "success": false
+  },
+  "archive_samples_and_smolvla_prediction": {
+    "mujoco": [
+      {
+        "split": "train",
+        "episode": 0,
+        "rgb_hwc": [
+          480,
+          640,
+          3
+        ],
+        "state_action_dim": 8
+      },
+      {
+        "split": "test",
+        "episode": 192,
+        "rgb_hwc": [
+          480,
+          640,
+          3
+        ],
+        "state_action_dim": 8
+      }
+    ],
+    "isaac_v3": [
+      {
+        "split": "train",
+        "episode": 0,
+        "rgb_hwc": [
+          480,
+          640,
+          3
+        ],
+        "state_action_dim": 8
+      },
+      {
+        "split": "test",
+        "episode": 18,
+        "rgb_hwc": [
+          480,
+          640,
+          3
+        ],
+        "state_action_dim": 8
+      }
+    ],
+    "smolvla": {
+      "device": "cpu",
+      "predictions": 1,
+      "action_shape": [
+        50,
+        8
+      ]
+    }
+  },
+  "isaac_sdk_entrypoints": "static_checks_only"
+}

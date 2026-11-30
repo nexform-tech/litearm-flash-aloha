@@ -5,31 +5,40 @@
 
 ## 1. 创建项目环境
 
-在仓库根目录检查 Python 3.10 是否可用，再安装项目和 CPU 测试依赖。
+在仓库根目录检查 Python 3.10 是否可用，并激活独立环境。
 
 ```bash
 python3.10 --version
 python3.10 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[test,lerobot]'
-python -c 'from importlib.metadata import version; print(version("lerobot"))'
+python -c 'import sys; print(sys.executable)'
 ```
 
-最后一条命令输出 `0.4.4`。安装纯 CPU 版 PyTorch 时，先在该环境中安装对应的
-CPU wheel，再安装项目扩展依赖。CI 使用 Torch 2.10.0 和 TorchVision 0.25.0。
+解释器路径应在 `.venv/bin/` 下。如果已有版本匹配的项目环境，激活它并使用其
+`python -m pip`。使用纯 CPU 版 PyTorch 时，先安装对应的 wheel，再安装项目扩展依赖。
+CI 使用 Torch 2.10.0 和 TorchVision 0.25.0。
 
 ```bash
 python -m pip install --index-url https://download.pytorch.org/whl/cpu \
   torch==2.10.0 torchvision==0.25.0
 ```
 
-## 2. 选择仿真或分析依赖
+在已激活的环境中安装项目和测试依赖。版本检查会输出 `0.4.4`。
+
+```bash
+python -m pip install -e '.[test,lerobot]'
+python -c 'from importlib.metadata import version; print(version("lerobot"))'
+```
+
+## 2. 按使用场景选择依赖
 
 | 流程 | 依赖或运行时 |
 | --- | --- |
 | 对内存中的 RGB 应用固定区域遮罩 | `python -m pip install -e .` |
+| 对内存中的 RGB 执行经标定的 FK 投影 | `python -m pip install -e '.[sim]'`，并准备匹配的 MJCF 和相机标定 |
 | LeRobot v3 视频和数据集验证 | `python -m pip install -e '.[lerobot]'` |
-| MuJoCo FK 与无界面采集 | `python -m pip install -e '.[sim,lerobot]'` |
+| MuJoCo 无界面采集和评测 | `python -m pip install -e '.[sim,lerobot]'`、机器人资产及 EGL 渲染环境 |
+| 本地 ACT 或 SmolVLA 训练 | `python -m pip install -e '.[lerobot]'`，并准备配方需要的计算设备和模型缓存 |
 | 配对渲染指标和图表 | `python -m pip install -e '.[sim,analysis]'` |
 | 合成策略诊断 | `python -m pip install -e '.[bench]'` |
 | Isaac Sim 采集和配对渲染 | Isaac Sim 6.1 启动脚本和 NVIDIA RTX 设备 |
@@ -38,6 +47,10 @@ python -m pip install --index-url https://download.pytorch.org/whl/cpu \
 `--video-backend pyav`。仿真数据集校验使用 TorchCodec 做原生随机回读，使用 PyAV
 解码全部视频帧。Isaac Sim 录制还需要支持 FFV1 的 `ffmpeg` 可执行文件。主机工具使用
 Python 3.10 环境，采集使用 Isaac 自带的 Python。 [仿真输入](simulation.zh-CN.md)
+
+MuJoCo 闭环视频编码需要支持 `libx264` 的 FFmpeg。Isaac 启动器在已激活的主机环境中
+启动策略服务，并使用 Isaac 的 Python 评测场景。准备一个空闲的环回端口。启动器默认
+使用 `127.0.0.1:8775`，可通过 `--port` 更换。[策略执行](architecture.zh-CN.md#策略执行)
 
 ## 3. 运行回归测试
 

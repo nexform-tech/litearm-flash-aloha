@@ -5,33 +5,43 @@ environment. The reference host uses Ubuntu 22.04.5 LTS and Python 3.10.
 
 ## 1. Create a project environment
 
-From the checkout root, check that Python 3.10 is available and install the
-project and CPU test dependencies.
+From the checkout root, check that Python 3.10 is available and activate an
+isolated environment.
 
 ```bash
 python3.10 --version
 python3.10 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[test,lerobot]'
-python -c 'from importlib.metadata import version; print(version("lerobot"))'
+python -c 'import sys; print(sys.executable)'
 ```
 
-The last command prints `0.4.4`. For a CPU-only PyTorch installation, install the
-matched CPU wheels in the environment before installing the project extras.
-The CI job uses Torch 2.10.0 and TorchVision 0.25.0.
+The interpreter path should be under `.venv/bin/`. If you already have a project
+environment with the required versions, activate it and use its `python -m pip`.
+For CPU-only PyTorch, install the matched wheels before installing the project
+extras. The CI job uses Torch 2.10.0 and TorchVision 0.25.0.
 
 ```bash
 python -m pip install --index-url https://download.pytorch.org/whl/cpu \
   torch==2.10.0 torchvision==0.25.0
 ```
 
-## 2. Select simulation or analysis dependencies
+Install the project and test dependencies in the active environment. The
+version check prints `0.4.4`.
+
+```bash
+python -m pip install -e '.[test,lerobot]'
+python -c 'from importlib.metadata import version; print(version("lerobot"))'
+```
+
+## 2. Select dependencies for your workflow
 
 | Workflow | Dependency or runtime |
 | --- | --- |
 | Fixed-region mask on in-memory RGB | `python -m pip install -e .` |
+| Calibrated FK projection on in-memory RGB | `python -m pip install -e '.[sim]'` and the matching MJCF and camera calibration |
 | LeRobot v3 videos and dataset validation | `python -m pip install -e '.[lerobot]'` |
-| MuJoCo FK and headless collection | `python -m pip install -e '.[sim,lerobot]'` |
+| MuJoCo headless collection and evaluation | `python -m pip install -e '.[sim,lerobot]'`, robot assets, and an EGL renderer |
+| Local ACT or SmolVLA training | `python -m pip install -e '.[lerobot]'` and the recipe's device and model cache |
 | Paired render metrics and figures | `python -m pip install -e '.[sim,analysis]'` |
 | Synthetic policy diagnostic | `python -m pip install -e '.[bench]'` |
 | Isaac Sim capture and paired rendering | Isaac Sim 6.1 launcher and an NVIDIA RTX device |
@@ -42,6 +52,12 @@ verifier uses TorchCodec for native random-access reads and PyAV to decode all
 video frames. Isaac Sim recording also uses the `ffmpeg` executable with FFV1.
 Keep the Python 3.10 environment for host tools and use Isaac's bundled Python
 for capture. [Simulation inputs](simulation.md)
+
+MuJoCo rollout video encoding needs FFmpeg with `libx264`. The Isaac launcher
+starts the policy server in the active host environment and starts scene
+evaluation with Isaac's Python. Keep a free loopback port. The launcher uses
+`127.0.0.1:8775` by default and accepts `--port` to select another one.
+[Policy execution](architecture.md#policy-execution)
 
 ## 3. Run regression tests
 

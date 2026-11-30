@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""Collect contact-verified, spatially split LiteArm demonstrations in MuJoCo."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import sys
+import time
+from importlib.metadata import version
+from pathlib import Path
+
+os.environ.setdefault("MUJOCO_GL", "egl")
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["HF_DATASETS_OFFLINE"] = "1"
+import cv2
+import mujoco
+import numpy as np
+
+from .._paths import ROOT
+from ..control.pick_place import PRECLOSE_OPENING, TOOL_TARGETS, rollout, start_and_finish_joints
+from ..control.trajectory import TRAJECTORY_PROFILE
+from ..simulation.hand import HAND_PROFILE
+from ..simulation.mujoco import (
+    CAMERAS, CUBE_HALF, OPERATOR_GROUP, REFERENCE_CONTRACT, SIM_PROJECT, SUBSTEPS,
+    CollectionContract, Replay, build_scene, write_projection_config,
+)
+
+TASK = "Pick up the small red cube and place it on the green plate."
+X_BOUNDS = (0.235, 0.365)
+Y_BOUNDS = (-0.090, 0.047)
+NX, NY = 10, 8
+
+
+def write_json(path: Path, data) -> None:
+    with path.open("x") as handle:
+        json.dump(data, handle, indent=2, allow_nan=False)
+        handle.write("\n")
+
+
+def write_csv(path: Path, rows: list[dict]) -> None:
+    with path.open("x", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def save_rgb(path: Path, rgb: np.ndarray) -> None:
+    if not cv2.imwrite(str(path), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)):
+        raise OSError(f"failed to save {path}")
+
+
+def probe(replay: Replay, run: Path, selected_camera: str,
+          contract: CollectionContract, mask_model: Path) -> None:
+    from litearm_vla_sim.scene import CAM_WRIST
+    from occlusion_masking.flash_aloha import FlashAlohaMasker
+
+    frames_dir = run / "pairs"
+    frames_dir.mkdir()
+    model = replay.model
+    surface_ids = [model.geom(key).id for key in ("table", "plate", "object_geom")]
+    operator_ids = np.flatnonzero(model.geom_group == OPERATOR_GROUP)
+    body_names = [mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, int(i)) or ""
+                  for i in model.geom_bodyid]
+    arm_ids = [i for i, name in enumerate(body_names) if name.startswith(("Link", "base_link"))]
+    grip_ids = [i for i, name in enumerate(body_names) if name.startswith("grip_")]
+    front_key = "observation.images.front"
+    mask_path = write_projection_config(replay, run, selected_camera, contract, mask_model)
+    maskers = {name: FlashAlohaMasker(name, mask_path) for name in ("end_effector", "end_effector_tuned")}
+    rows, mask_rows, fk_errors = [], [], []
+    for case, (x, y) in enumerate((x, y) for x in np.linspace(*X_BOUNDS, 3)
+                                  for y in np.linspace(*Y_BOUNDS, 3)):
+        trace, quality = rollout(model, x, y, 0.0, contract)
+        if not quality["success"]:
+            raise RuntimeError(f"pilot grasp failed at {x}, {y}: {quality}")
+        probe_frames = {"start": 0, "end": len(trace["phase"]) - 1}
+        for tag, phase in (("approach", "descend"), ("grasp", "close"), ("carry", "carry"), ("place", "open")):
+            indices = np.flatnonzero(trace["phase"] == phase)
+            probe_frames[tag] = int(indices[len(indices) // 2])
+        for phase, index in probe_frames.items():
+            replay.set_pose(trace["qpos"][index], float(trace["state"][index, 7]) / contract.gripper_span_rad)
+            q = trace["state"][index, :7]
+            fk = maskers["end_effector"].arm.pose(q, "wrist")[:3, 3]
+            fk_errors.append(float(np.linalg.norm(fk - replay.data.body("Link6").xpos)))
+            for camera in (*CAMERAS, CAM_WRIST):
+                marked = replay.image(camera, operator=True, segmentation=True)
+                clean = replay.image(camera, operator=False, segmentation=True)
+                ids = np.where(marked[:, :, 1] == int(mujoco.mjtObj.mjOBJ_GEOM), marked[:, :, 0], -1)
+                clean_ids = np.where(clean[:, :, 1] == int(mujoco.mjtObj.mjOBJ_GEOM), clean[:, :, 0], -1)
+                rows.append({
+                    "camera": camera, "case": case, "x_m": x, "y_m": y, "phase": phase, "frame": index,
+                    "work_surface_fraction": float(np.isin(ids, surface_ids).mean()),
+                    "arm_fraction": float(np.isin(ids, arm_ids).mean()),
+                    "operator_fraction": float(np.isin(ids, operator_ids).mean()),
+                    "cube_pixels": int(np.count_nonzero(ids == surface_ids[-1])),
+                    "cube_pixels_clean": int(np.count_nonzero(clean_ids == surface_ids[-1])),
+                    "gripper_pixels": int(np.isin(ids, grip_ids).sum()),
+                })
+                if camera == selected_camera:
+                    cube = ids == surface_ids[-1]
+                    human = np.isin(ids, operator_ids)
+                    work = np.isin(ids, surface_ids)
+                    for strategy, masker in maskers.items():
+                        mask = masker.render_masks(q, {front_key: (contract.width, contract.height)})[front_key] > 0
+                        mask_rows.append({
+                            "case": case, "phase": phase, "strategy": strategy,
+                            "masked_pixels": int(mask.sum()), "cube_pixels": int(cube.sum()),
+                            "cube_remaining_pixels": int((cube & ~mask).sum()),
+                            "operator_pixels": int(human.sum()), "operator_remaining_pixels": int((human & ~mask).sum()),
+                            "work_pixels": int(work.sum()), "work_remaining_pixels": int((work & ~mask).sum()),
+                        })
+                        if case == 4:
+                            save_rgb(frames_dir / f"{case:02d}_{phase}_{camera}_{strategy}.png",
+                                     np.where(mask[:, :, None], 0, replay.image(camera, True)))
+                if case == 4 or (case in (0, 8) and phase == "start"):
+                    for tag, operator in (("operator", True), ("clean", False)):
+                        save_rgb(frames_dir / f"{case:02d}_{phase}_{camera}_{tag}.png",
+                                 replay.image(camera, operator))
+    write_csv(run / "camera_frames.csv", rows)
+    write_csv(run / "projection_masks.csv", mask_rows)
+    write_json(run / "projection_calibration.json", {
+        "image_size_wh": [contract.width, contract.height], "camera": selected_camera, "sample_count": len(fk_errors),
+        "fk_link6_translation_max_m": max(fk_errors),
+        "strategies": {name: masker.contract() for name, masker in maskers.items()},
+    })
+    summary = {}
+    for camera in (*CAMERAS, CAM_WRIST):
+        selected = [row for row in rows if row["camera"] == camera]
+        cube = [row["cube_pixels"] for row in selected if row["phase"] == "start"]
+        means = ["work_surface_fraction", "arm_fraction", "operator_fraction", "gripper_pixels"]
+        summary[camera] = {
+            **{key: float(np.mean([row[key] for row in selected])) for key in means},
+            "sample_count": len(selected),
+            "start_cube_pixels_min": min(cube), "start_cube_pixels_mean": float(np.mean(cube)),
+            "cube_visible_all_phases": sum(row["cube_pixels"] >= 20 for row in selected),
+        }
+    write_json(run / "camera_summary.json", summary)
+    print(json.dumps(summary, indent=2), flush=True)
+
+
+def split_cells() -> dict[str, list[tuple[int, int]]]:
+    cells: dict[str, list[tuple[int, int]]] = {"train": [], "test": []}
+    for ix in range(NX):
+        for iy in range(NY):
+            cells["test" if (ix + 2 * iy) % 5 == 0 else "train"].append((ix, iy))
+    return cells
+
+
+def sample_position(rng, cell: tuple[int, int]) -> tuple[float, float, float]:
+    ix, iy = cell
+    fx, fy = rng.uniform(0.14, 0.86, size=2)
+    x = X_BOUNDS[0] + (ix + fx) * (X_BOUNDS[1] - X_BOUNDS[0]) / NX
+    y = Y_BOUNDS[0] + (iy + fy) * (Y_BOUNDS[1] - Y_BOUNDS[0]) / NY
+    return float(x), float(y), float(rng.uniform(-15.0, 15.0))
+
+
+def archive_starts(args) -> dict[str, list[dict]]:
+    if args.start_manifest is None:
+        return {}
+    rows = json.loads(args.start_manifest.read_text())["episodes"]
+    cells = split_cells()
+    starts = {}
+    for split in cells:
+        count = getattr(args, split)
+        selected = [row for row in rows if row["split"] == split][:count]
+        if len(selected) != count or any(not row["success"] or tuple(row["cell"]) not in cells[split]
+                                          for row in selected):
+            raise ValueError(f"{args.start_manifest} needs {count} accepted {split} starts in their original cells")
+        starts[split] = selected
+    return starts
+
+
+def plan_for_isaac(model: mujoco.MjModel, run: Path, args, contract: CollectionContract) -> None:
+    """Export IK targets and candidate resets. Isaac owns contacts and observations."""
+    from litearm_vla_sim.episode import PlanningError
+    from litearm_vla_sim.scene import OBJECT_HALF, TABLE_TOP_Z, SceneParams
+
+    start, finish = start_and_finish_joints(model)
+    rng = np.random.default_rng(args.seed)
+    cells = split_cells()
+    starts = archive_starts(args)
+    records = []
+    height_offsets = np.asarray(args.isaac_grasp_height_offset_mm, dtype=float) / 1000.0
+    for split, count in (("train", args.train), ("test", args.test)):
+        ordered = [cells[split][index] for index in rng.permutation(len(cells[split]))]
+        for i in range(count):
+            episode = len(records)
+            archived = starts[split][i] if starts else None
+            cell = tuple(archived["cell"]) if archived else ordered[i % len(ordered)]
+            trial_actions, trial_phases, trial_poses, trial_offsets = [], [], [], []
+            if archived:
+                x, y, _ = archived["start_xyz_m"]
+                candidates = [(x, y, archived["yaw_deg"], offset) for offset in height_offsets]
+                candidates += [(*sample_position(rng, cell), offset) for offset in height_offsets]
+            else:
+                candidates = [(*sample_position(rng, cell), height_offsets[trial % len(height_offsets)])
+                              for trial in range(8)]
+            for x, y, yaw, offset in candidates:
+                scene = SceneParams(object_pos=(x, y, TABLE_TOP_Z + CUBE_HALF + offset))
+                plate = scene.plate_pos
+                try:
+                    waypoints = task_waypoints(model, replace(
+                        scene, plate_pos=(*plate[:2], plate[2] + CUBE_HALF - OBJECT_HALF
+                                          + args.isaac_release_height_mm / 1000.0),
+                    ), finish)
+                except PlanningError:
+                    continue
+                actions, phases = sample_trajectory(start, 1.0, waypoints, contract.fps,
+                                                    contract.gripper_span_rad)
+                trial_actions.append(actions)
+                trial_phases.append(phases)
+                trial_poses.append([x, y, TABLE_TOP_Z + CUBE_HALF, yaw])
+                trial_offsets.append(offset)
+            if not trial_actions:
+                raise RuntimeError(f"no IK solution in {split} cell {cell}")
+            name = f"episode_{episode:04d}.npz"
+            frame_offsets = np.r_[0, np.cumsum([len(trial) for trial in trial_actions])]
+            np.savez_compressed(run / name, initial=start, actions=np.concatenate(trial_actions),
+                                phase=np.concatenate(trial_phases), frame_offsets=frame_offsets,
+                                resets=trial_poses, grasp_offsets_m=trial_offsets)
+            records.append({"episode": episode, "split": split, "cell": list(cell), "npz": name})
+    write_json(run / "plans.json", {
+        "control_source": "scripted_ik_absolute_joint_targets", "seed": args.seed,
+        "trajectory_profile": TRAJECTORY_PROFILE, "release_height_delta_m": args.isaac_release_height_mm / 1000.0,
+        "preclose_opening": PRECLOSE_OPENING,
+        "tool_targets": TOOL_TARGETS,
+        "max_gate_extra_wait_s": 0.20,
+        "start_manifest": str(args.start_manifest) if args.start_manifest else None,
+        "fps": contract.fps, "frame_size_wh": [contract.width, contract.height], "cube_side_m": 2 * CUBE_HALF,
+        "gripper_span_rad": contract.gripper_span_rad, "task": TASK, "state_names": list(contract.state_names),
+        "camera": args.camera, "camera_spec": CAMERAS[args.camera],
+        "baseline_camera_spec": CAMERAS["legacy_overhead"],
+        "bounds_m": {"x": X_BOUNDS, "y": Y_BOUNDS}, "grid_xy": [NX, NY],
+        "reference_contract": str(contract.reference_contract), "episodes": records,
+    })
+
+
+def collect(replay: Replay, run: Path, args, contract: CollectionContract) -> None:
+    from litearm_vla_sim.episode import PlanningError
+    from litearm_vla_sim.scene import CAM_WRIST, TABLE_TOP_Z
+
+    if version("lerobot") != "0.4.4":
+        raise ValueError("use the LeRobot 0.4.4 environment")
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    from lerobot.datasets.utils import write_info
+
+    training = args.train
+    total = training + args.test
+    target = run / "lerobot_v3"
+    traces = run / "traces"
+    traces.mkdir()
+    cameras = {"observation.images.wrist": CAM_WRIST, "observation.images.front": args.camera}
+    state_feature = {"dtype": "float32", "shape": (8,), "names": list(contract.state_names)}
+    features = {"observation.state": state_feature, "action": state_feature}
+    for key in cameras:
+        features[key] = {"dtype": "video", "shape": (contract.height, contract.width, 3), "names": ["height", "width", "channels"]}
+    writer = LeRobotDataset.create(args.repo_id, contract.fps, features, root=target, robot_type="litearm_grip_camera",
+                                   vcodec="h264", streaming_encoding=True, encoder_threads=2)
+    rng = np.random.default_rng(args.seed)
+    cells = split_cells()
+    starts = archive_starts(args)
+    records = []
+    start = time.monotonic()
+    try:
+        with (run / "attempts.jsonl").open("x", buffering=1) as log:
+            for episode in range(total):
+                split = "train" if episode < training else "test"
+                local_index = episode if split == "train" else episode - training
+                archived = starts[split][local_index] if starts else None
+                cell = tuple(archived["cell"]) if archived else cells[split][local_index % len(cells[split])]
+                for attempt in range(1, 9):
+                    if archived and attempt == 1:
+                        x, y, _ = archived["start_xyz_m"]
+                        yaw = archived["yaw_deg"]
+                    else:
+                        x, y, yaw = sample_position(rng, cell)
+                    spec = {"episode": episode, "attempt": attempt, "split": split, "cell": list(cell),
+                            "start_xyz_m": [x, y, TABLE_TOP_Z + CUBE_HALF], "yaw_deg": yaw}
+                    try:
+                        trace, quality = rollout(replay.model, x, y, yaw, contract)
+                    except PlanningError as exc:
+                        quality = {"success": False, "reason": str(exc)}
+                    print(json.dumps({**spec, **quality}, allow_nan=False), file=log)
+                    if quality["success"]:
+                        break
+                else:
+                    raise RuntimeError(f"no valid sample in {split} cell {cell} after 8 attempts")
+                for row, qpos in enumerate(trace["qpos"]):
+                    replay.set_pose(qpos, float(trace["state"][row, 7]) / contract.gripper_span_rad)
+                    images = {key: replay.image(camera, args.operator == "rear") for key, camera in cameras.items()}
+                    writer.add_frame({**images, "observation.state": trace["state"][row],
+                                      "action": trace["action"][row], "task": TASK})
+                writer.save_episode()
+                np.savez_compressed(traces / f"episode_{episode:04d}.npz", **trace)
+                records.append({**spec, **quality})
+                elapsed = time.monotonic() - start
+                print(f"{episode + 1:03}/{total} {split} cell={cell} frames={quality['frames']} "
+                      f"elapsed={elapsed:.1f}s eta={elapsed * (total / (episode + 1) - 1):.1f}s", flush=True)
+    finally:
+        writer.finalize()
+    splits = {"train": f"0:{training}", "test": f"{training}:{total}"}
+    writer.meta.info["splits"] = splits
+    write_info(writer.meta.info, target)
+    summary = {"evidence_kind": "mujoco_scripted_physics", "dataset": str(target), "repo_id": args.repo_id,
+               "seed": args.seed, "task": TASK, "fps": contract.fps, "sim_timestep_s": replay.model.opt.timestep,
+               "cube_side_m": 2 * CUBE_HALF, "operator": args.operator, "camera": args.camera,
+               "camera_spec": CAMERAS[args.camera], "image_size_wh": [contract.width, contract.height], "camera_keys": cameras,
+               "state_units": ["rad"] * 8, "action_units": ["rad_absolute"] * 7 + ["opening_rad"],
+               "reference_contract": str(contract.reference_contract),
+               "control_source": "scripted_ik_absolute_joint_targets",
+               "trajectory_profile": TRAJECTORY_PROFILE,
+               "preclose_opening": PRECLOSE_OPENING,
+               "tool_targets": TOOL_TARGETS,
+               "hand_profile": HAND_PROFILE if args.operator == "rear" else None,
+               "start_manifest": str(args.start_manifest) if args.start_manifest else None,
+               "gripper": {"closed_rad": 0.0, "sim_full_open_rad": contract.gripper_span_rad, "source": str(contract.gripper_constants)},
+               "bounds_m": {"x": X_BOUNDS, "y": Y_BOUNDS}, "grid_xy": [NX, NY], "splits": splits,
+               "success_check": "contact-free approach, bilateral grasp at lift onset, plate contact, lift >=25 mm, "
+                                "pregrasp displacement <2 mm, final drift <3 mm and pose within plate",
+               "total_frames": writer.meta.total_frames, "episodes": records}
+    write_json(run / "collection.json", summary)
+    write_json(target / "meta" / "flash_aloha_simulation.json", {key: value for key, value in summary.items()
+                                                             if key != "episodes"})
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("probe", "collect", "plan"))
+    parser.add_argument("--out", required=True, type=Path, help="fresh output directory")
+    parser.add_argument("--camera", choices=CAMERAS, default="table_outward")
+    parser.add_argument("--operator", choices=("rear", "none"), default="rear")
+    parser.add_argument("--train", type=int, default=1)
+    parser.add_argument("--test", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=1123)
+    parser.add_argument("--repo-id", default="local/litearm_flash_small_red_cube")
+    parser.add_argument("--start-manifest", type=Path, help="use accepted archive starts in their original split cells")
+    parser.add_argument("--isaac-grasp-height-offset-mm", type=float, nargs="+", default=(8, 10, 6, 12, 4, 14),
+                        help="cycle grasp-pad height offsets when generating Isaac IK plans")
+    parser.add_argument("--isaac-release-height-mm", type=float, default=10,
+                        help="lift the Isaac release pose above the original collision-prone height")
+    parser.add_argument("--sim-root", type=Path, default=SIM_PROJECT, help="litearm-vla-sim source tree")
+    parser.add_argument("--arm-root", type=Path, default=ROOT.parent / "mujoco_sim_system",
+                        help="litearm-mujoco source tree")
+    parser.add_argument("--gripper-root", type=Path, default=ROOT.parent / "litegrip-mujoco",
+                        help="litegrip-mujoco source tree")
+    parser.add_argument("--reference-contract", type=Path, default=REFERENCE_CONTRACT,
+                        help="trusted LiteArm LeRobot contract.py")
+    parser.add_argument("--mask-model", type=Path, help="projection MJCF used by probe")
+    args = parser.parse_args()
+    if min(args.train, args.test) < 1:
+        parser.error("both spatial splits must contain at least one episode")
+    if not np.isfinite(args.isaac_grasp_height_offset_mm).all():
+        parser.error("Isaac grasp height offsets must be finite")
+    if not np.isfinite(args.isaac_release_height_mm) or args.isaac_release_height_mm < 0:
+        parser.error("Isaac release height offset must be finite and nonnegative")
+    if args.start_manifest is not None:
+        args.start_manifest = args.start_manifest.expanduser().resolve()
+    sim = args.sim_root.expanduser().resolve()
+    arm = args.arm_root.expanduser().resolve() / "src"
+    gripper = args.gripper_root.expanduser().resolve() / "src/litegrip_mujoco"
+    arm_model = arm / "litearm_mujoco/assets/litearm7.xml"
+    grip_model = gripper / "assets/litegrip.xml"
+    reference_contract = args.reference_contract.expanduser().resolve()
+    grip_constants = gripper / "constants.py"
+    mask_model = (args.mask_model or sim / "isaac_usd/mjcf/litearm7_gripper.xml").expanduser().resolve()
+    required = [sim / "src/litearm_vla_sim/scene.py", arm_model, grip_model, reference_contract, grip_constants]
+    if args.mode == "probe":
+        required.append(mask_model)
+    for path in required:
+        if not path.is_file():
+            parser.error(f"required simulation input does not exist: {path}")
+
+    sys.path[:0] = [str(sim / "src"), str(arm)]
+    os.environ["LITEARM_SIM_MODEL"] = str(arm_model)
+    os.environ["LITEGRIP_SIM_MODEL"] = str(grip_model)
+    contract = CollectionContract.from_sources(reference_contract, grip_constants)
+    model = build_scene(contract)
+    run = args.out.resolve()
+    run.mkdir(parents=True, exist_ok=False)
+    if args.mode == "plan":
+        plan_for_isaac(model, run, args, contract)
+        return
+    with mujoco.Renderer(model, width=contract.width, height=contract.height) as renderer:
+        replay = Replay(model, renderer)
+        if args.mode == "probe":
+            probe(replay, run, args.camera, contract, mask_model)
+        else:
+            collect(replay, run, args, contract)
+
+
+if __name__ == "__main__":
+    main()

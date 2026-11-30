@@ -10,104 +10,23 @@ from contextlib import contextmanager
 from pathlib import Path
 from time import perf_counter
 
-from build_dataset import (
-    GRIP, GRIP_CLOSED, OBJECT, ROBOT, USD, WRIST, CameraSensor, RtxCamera, app,
-    app_utils, camera_intrinsics, hide_tcp_guides, label, local_look_at, prims, rep, stage_utils, usd_world,
-)
+from build_dataset import GRIP, GRIP_CLOSED, ROBOT, USD, app, camera_intrinsics, prims, rep, usd_world
 import cv2
 import numpy as np
 from isaacsim.core.simulation_manager import SimulationManager
-from operator_proxy import OperatorProxy, _set_pose, bind, make_material
-from occlusion_masking.simulation_hand import HAND_PROFILE
-from occlusion_masking.simulation_trajectory import APPROACH_PHASES, grasp_contact_checks
-from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
+from pick_place_scene import CUBE, FINGERS, JAW_DRIVE_DAMPING_N_S_PER_M, PHYSICS_FPS, pull_image, setup_stage
 
-CUBE = "/World/FlashSmallRedCube"
-GEOMETRY = "/litearm7_pick_place/Geometry"
-PLATE = f"{GEOMETRY}/plate"
-PHYSICS_FPS = 120
+from occlusion_masking.control.isaac import CONTACT_MIN_N, GATE_STABLE_FRAMES, GATE_TIMEOUT_S, gripper_gate_ready
+from occlusion_masking.control.trajectory import APPROACH_PHASES, grasp_contact_checks
+from occlusion_masking.simulation.hand import HAND_PROFILE
+
 VISUAL_PHASES = ("hover", "descend", "close", "hold", "carry", "open", "retreat", "home")
-FINGERS = [f"{GRIP}/grip_finger_{side}" for side in ("right", "left")]
-JAW_DRIVE_DAMPING_N_S_PER_M = 18.0
-CONTACT_MIN_N = 0.03
-GATE_STABLE_FRAMES = 3
-GATE_TIMEOUT_S = 1.2
 
 
 def write_json(path: Path, value) -> None:
     with path.open("x") as handle:
         json.dump(value, handle, indent=2, allow_nan=False)
         handle.write("\n")
-
-
-def add_camera(stage, name, spec):
-    position, target, fovy, up = spec
-    camera = UsdGeom.Camera.Define(stage, f"/World/Flash_{name}")
-    _set_pose(UsdGeom.Xformable(camera), translate=position, orient=local_look_at(position, target, up))
-    vertical = 15.71625
-    camera.CreateVerticalApertureAttr(vertical)
-    camera.CreateHorizontalApertureAttr(vertical * 4 / 3)
-    camera.CreateFocalLengthAttr(vertical / (2 * math.tan(math.radians(fovy) / 2)))
-    camera.CreateClippingRangeAttr(Gf.Vec2f(0.008, 10.0))
-    camera.CreateExposureAttr(-3.0)
-    return str(camera.GetPath())
-
-
-def setup_stage(plan: dict, probe: bool, usd: Path, physics_only: bool):
-    ok, stage = stage_utils.open_stage(str(usd))
-    if not ok:
-        raise RuntimeError(f"failed to open {usd}")
-    stage.SetEditTarget(stage.GetSessionLayer())
-    hide_tcp_guides(stage)
-    stage.SetStartTimeCode(0)
-    stage.SetEndTimeCode(100000)
-    stage.GetPrimAtPath(OBJECT).SetActive(False)
-    cube = UsdGeom.Cube.Define(stage, CUBE)
-    cube.CreateSizeAttr(plan["cube_side_m"])
-    cube.AddTranslateOp().Set(Gf.Vec3d(.30, -.02, .152))
-    bind(cube.GetPrim(), make_material(stage, "/World/FlashRed", (.83, .025, .018), .55))
-    cube_prim = cube.GetPrim()
-    UsdPhysics.RigidBodyAPI.Apply(cube_prim)
-    UsdPhysics.CollisionAPI.Apply(cube_prim)
-    UsdPhysics.MassAPI.Apply(cube_prim).CreateMassAttr(1000 * plan["cube_side_m"] ** 3)
-    PhysxSchema.PhysxContactReportAPI.Apply(cube_prim).CreateThresholdAttr(0.0)
-    physics_material = UsdShade.Material.Define(stage, "/World/FlashCubePhysics")
-    properties = UsdPhysics.MaterialAPI.Apply(physics_material.GetPrim())
-    properties.CreateStaticFrictionAttr(1.0)
-    properties.CreateDynamicFrictionAttr(.85)
-    UsdShade.MaterialBindingAPI.Apply(cube_prim).Bind(physics_material, materialPurpose="physics")
-    for prim in stage.Traverse():
-        path = str(prim.GetPath())
-        if prim.HasAPI(UsdPhysics.CollisionAPI) and (path == CUBE or "finger" in path or "plate" in path):
-            collision = PhysxSchema.PhysxCollisionAPI.Apply(prim)
-            collision.CreateRestOffsetAttr(0.0)
-            collision.CreateContactOffsetAttr(0.0015)
-    physics = next(prim for prim in stage.Traverse() if prim.IsA(UsdPhysics.Scene))
-    PhysxSchema.PhysxSceneAPI.Apply(physics).CreateTimeStepsPerSecondAttr(PHYSICS_FPS)
-
-    label(ROBOT, "arm")
-    label(GRIP, "gripper")
-    label(f"{GEOMETRY}/table", "table")
-    label(PLATE, "plate")
-    label(CUBE, "cube")
-    operator = None if physics_only else OperatorProxy.behind_robot(stage)
-    if operator:
-        for path in operator.leaf_paths:
-            label(path, "operator")
-    paths = {"wrist": WRIST, "front": add_camera(stage, "front", plan["camera_spec"])}
-    if probe:
-        paths["legacy"] = add_camera(stage, "legacy", plan["baseline_camera_spec"])
-    annotators = ["rgb", "semantic_segmentation"] if probe else ["rgb"]
-    width, height = plan["frame_size_wh"]
-    sensors = {} if physics_only else {
-        name: CameraSensor(RtxCamera(path), resolution=(height, width), annotators=annotators)
-        for name, path in paths.items()
-    }
-    rep.orchestrator.set_capture_on_play(False)
-    app_utils.play(commit=True)
-    for _ in range(6):
-        app.update()
-    return stage, paths, sensors, operator
 
 
 @contextmanager
@@ -163,13 +82,6 @@ def capture_probe(sensors, out, episode, phase, operator, resolution):
                             "class_pixels": classes, "png": image.name})
     operator.set_visible(True)
     return records
-
-
-def pull_image(sensor, width, height) -> np.ndarray:
-    rgb, _ = sensor.get_data("rgb")
-    if rgb is None:
-        raise RuntimeError("Isaac camera did not return RGB")
-    return rgb.numpy().reshape(height, width, 3)
 
 
 def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial, reset, output, probe_index,
@@ -230,10 +142,7 @@ def execute(robot, cube, grip, sensors, operator, plan, targets, phases, initial
             if preclose:
                 contact_rows.append(contact_n >= CONTACT_MIN_N)
             if gate:
-                if gate == "grasp":
-                    ready = jaw_opening.max() <= 0.48 and contact_n.min() >= CONTACT_MIN_N
-                else:
-                    ready = jaw_opening.min() >= 0.78 and contact_n.max() < CONTACT_MIN_N
+                ready = gripper_gate_ready(gate, jaw_opening, contact_n)
                 stable_frames = stable_frames + 1 if ready else 0
             capture = bool(videos) or (extra_frames == 0 and desired_frames.get(phase) == index)
             if capture:

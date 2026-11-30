@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from build_dataset import GRIP, GRIP_CLOSED, ROBOT, app, prims, rep
-from collect_flash_aloha import (
+from pick_place_scene import (
     CUBE,
     JAW_DRIVE_DAMPING_N_S_PER_M,
     PHYSICS_FPS,

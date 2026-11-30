@@ -1,6 +1,6 @@
 [English](index.md) | 简体中文
 
-本索引帮助 LiteArm Flash ALOHA 用户找到安装环境、处理数据集、仿真采集和策略训练的入口。
+从此处查找 LiteArm Flash ALOHA 各环节所需的环境、命令和接口，覆盖仿真采集到策略推理。
 
 | 任务 | 指南 |
 | --- | --- |
@@ -9,6 +9,6 @@
 | 生成或检查仿真数据 | [仿真](simulation.zh-CN.md) |
 | 本地训练策略并在 MuJoCo 验证 ACT | [ACT 工作流](act-workflow.zh-CN.md) |
 | 用 SmolVLA 2 x 2 消融比较操作者遮罩 | [遮罩消融报告](mask-ablation.zh-CN.md) |
-| 接入共用的 RGB 变换 | [架构](architecture.zh-CN.md) |
-| 查看验证与归档证据 | [验证](validation.zh-CN.md) |
+| 查询六个模块、数据字段与单位、推理进程边界 | [架构](architecture.zh-CN.md) |
+| 复跑两个回合的 MuJoCo 和 ACT 冒烟，或查阅归档结果 | [验证](validation.zh-CN.md) |
 | 确认外部来源与许可 | [来源](provenance.zh-CN.md) |

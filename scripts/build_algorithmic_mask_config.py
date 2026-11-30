@@ -23,13 +23,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SIM_PROJECT = ROOT.parent / "litearm-vla-sim"
-sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(SIM_PROJECT / "src"))
 sys.path.insert(0, str(ROOT.parent / "mujoco_sim_system/src"))
 
-import collect_flash_aloha_sim as collector  # noqa: E402
 from occlusion_masking.flash_aloha import FlashAlohaMasker  # noqa: E402
+from occlusion_masking.simulation import mujoco as mujoco_scene  # noqa: E402
 
 FRONT = "observation.images.front"
 WRIST = "observation.images.wrist"
@@ -75,8 +74,8 @@ def load_scene(run: Path, arm_root: Path):
     os.environ["LITEGRIP_SIM_MODEL"] = str(gripper.parent / "assets/litegrip.xml")
     from litearm_vla_sim.scene import CAM_WRIST
 
-    contract = collector.CollectionContract.from_sources(Path(collection["reference_contract"]), gripper)
-    model = collector.build_scene(contract)
+    contract = mujoco_scene.CollectionContract.from_sources(Path(collection["reference_contract"]), gripper)
+    model = mujoco_scene.build_scene(contract)
     return collection, contract, model, CAM_WRIST
 
 
@@ -84,8 +83,8 @@ def build_config(run: Path, output: Path, arm_root: Path, mask_model: Path) -> P
     collection, contract, model, wrist_camera = load_scene(run, arm_root)
     output.mkdir(parents=True)
     with mujoco.Renderer(model, width=contract.width, height=contract.height) as renderer:
-        replay = collector.Replay(model, renderer)
-        source = collector.write_projection_config(replay, output, collection["camera"], contract, mask_model)
+        replay = mujoco_scene.Replay(model, renderer)
+        source = mujoco_scene.write_projection_config(replay, output, collection["camera"], contract, mask_model)
     document = yaml.safe_load(source.read_text())
     document["strategies"].update({name: ops for name, ops in CANDIDATES.items()})
     path = output / "algorithmic_masking.yaml"
@@ -99,11 +98,11 @@ def measure(run: Path, config: Path, output: Path, arm_root: Path, episodes: int
     output.mkdir(parents=True, exist_ok=True)
     surface_ids = [model.geom(key).id for key in ("table", "plate", "object_geom")]
     cube_id = model.geom("object_geom").id
-    operator_ids = np.flatnonzero(model.geom_group == collector.OPERATOR_GROUP).tolist()
+    operator_ids = np.flatnonzero(model.geom_group == mujoco_scene.OPERATOR_GROUP).tolist()
     maskers = {name: FlashAlohaMasker(name, config) for name in CANDIDATES}
     rows = []
     with mujoco.Renderer(model, width=contract.width, height=contract.height) as renderer:
-        replay = collector.Replay(model, renderer)
+        replay = mujoco_scene.Replay(model, renderer)
         for episode in range(0, len(collection["episodes"]), max(1, len(collection["episodes"]) // episodes)):
             trace = np.load(run / "traces" / f"episode_{episode:04d}.npz")
             for row in np.linspace(0, len(trace["state"]) - 1, frames).astype(int):

@@ -1,15 +1,100 @@
 English | [简体中文](validation.zh-CN.md)
 
-These checks cover deterministic masking, native LeRobot v3 round trips, and
-simulated physics and rendering. Run the CPU suite from the checkout root with
-the `test` and `lerobot` extras installed.
+Use this guide to check a change to LiteArm Flash ALOHA and find the recorded
+results for masking, LeRobot v3, and simulation. Run the CPU suite from the
+repository root with the `test` and `lerobot` extras installed.
 
 ```bash
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
   OMP_NUM_THREADS=2 python -m pytest -q -p no:cacheprovider
 ```
 
-## Repository extraction checks
+## Module split checks
+
+The lightweight check for issue #17 used Python 3.10.22, LeRobot 0.4.4, and
+MuJoCo 3.15.0. It covered the module boundaries and one small run through the
+MuJoCo data, training, and inference entry points.
+[Recorded results](evidence/module_split_smoke.json)
+
+| Check | Recorded result |
+| --- | --- |
+| CPU regression and CLI entry points | 43 tests passed, including native LeRobot export and masking checks. Twelve existing host commands returned `--help`. |
+| New headless MuJoCo capture and read-back | 2 accepted episodes in distinct train and test cells, 297 frames per camera at 640 × 480 and 30 Hz. The verifier matched state and action against the traces and reported zero video PTS error. |
+| ACT training | One CPU optimizer step on the pilot's 148 training frames. The resulting checkpoint and its two processors loaded successfully. |
+| ACT closed-loop smoke | The archived checkpoint made two queries and executed two actions in held-out episode 36. The two-step budget stopped the rollout before task completion. |
+| SmolVLA inference | One CPU query on an archived MuJoCo observation produced a finite `50 × 8` action chunk. |
+| Isaac Sim | Sampled both cameras and aligned state and action from an archived train episode and an archived test episode. The revised SDK entry points received static checks. A new Isaac capture and closed-loop rollout remain unverified for this change. |
+
+## Repeat the MuJoCo and ACT smoke checks
+
+Run these sections in the same Bash session from the repository root. Activate
+the host environment with the `lerobot` and `sim` extras and check that `jq`
+and FFmpeg with `libx264` are available. The example uses the workstation's
+outward-camera collection and archived ACT checkpoint. Point `ARM_ROOT` and
+`GRIPPER_ROOT` at your local asset checkouts. [Simulation inputs](simulation.md)
+
+### 1. Collect one episode per split
+
+```bash
+CASE="$PWD/data/act/mujoco_outward_20261125/mujoco"
+ARM_ROOT="${ARM_ROOT:-$PWD/../../sim/mujoco_sim_system}"
+GRIPPER_ROOT="${GRIPPER_ROOT:-$PWD/../../litearm-PhyAgentOS/upstream/litegrip-mujoco}"
+RUN=$(mktemp -d /tmp/litearm-module-check.XXXXXXXX)
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
+
+python scripts/collect_flash_aloha_sim.py collect \
+  --train 1 --test 1 --seed 1123 --camera table_outward --operator none \
+  --start-manifest "$CASE/collection.json" --arm-root "$ARM_ROOT" \
+  --gripper-root "$GRIPPER_ROOT" --out "$RUN/mujoco"
+python scripts/verify_flash_aloha_data.py verify --run "$RUN/mujoco"
+```
+
+Read `dataset_validation.json` under `$RUN/mujoco`. The two split counts should
+be one each, and both decoded camera frame counts should equal `frames`. The
+verifier also checks row and trace alignment and requires video PTS error at or
+below 1 ms. Inspect `attempts.jsonl` if no attempt in the selected cell passes.
+
+### 2. Save a checkpoint after one CPU training step
+
+```bash
+jq '.policy.device = "cpu" | .policy.pretrained_backbone_weights = null
+    | .dataset.video_backend = "pyav" | .batch_size = 1
+    | .num_workers = 0 | .save_freq = 1' \
+  configs/act_mujoco_train.json > "$RUN/act_train_config.json"
+
+CUDA_VISIBLE_DEVICES='' python scripts/train_lerobot_policy.py train \
+  --dataset-root "$RUN/mujoco/lerobot_v3" --split train --steps 1 \
+  --config "$RUN/act_train_config.json" --out "$RUN/act_train"
+jq -r '.checkpoint' "$RUN/act_train/artifacts.json"
+```
+
+This run initializes the backbone locally and exercises the training and save
+path. The printed checkpoint path is relative to `$RUN/act_train`. Inspect
+`train.log` and `train_metrics.csv` for the optimizer step. Use the ACT guide
+for the full training recipe. [ACT workflow](act-workflow.md)
+
+### 3. Execute two control steps with the archived ACT checkpoint
+
+```bash
+BASELINE="$PWD/data/runs/act_train_rollout_20261125"
+jq '.max_steps = 2 | .stable_frames = 2 | .execute_steps = 1' \
+  configs/act_mujoco_rollout.json > "$RUN/act_rollout_config.json"
+
+CUDA_VISIBLE_DEVICES='' python scripts/eval_act_mujoco.py \
+  --collection "$CASE/collection.json" --episode 36 \
+  --checkpoint "$BASELINE/train/checkpoints/002400/pretrained_model" \
+  --arm-root "$ARM_ROOT" --gripper-root "$GRIPPER_ROOT" --device cpu \
+  --config "$RUN/act_rollout_config.json" --out "$RUN/act_rollout"
+jq '{steps, queries, stop_reason, success}' "$RUN/act_rollout/result.json"
+```
+
+Expect two steps, two queries, and `stop_reason` equal to `maximum_steps`.
+The recorded `success` is `false` because this check stops at two steps. Use
+the full rollout settings to test pick-and-place completion. For a new Isaac
+capture or the SmolVLA evaluation recipes, use the dedicated guides.
+[Simulation](simulation.md) [SmolVLA evaluation](mask-ablation.md)
+
+## Earlier repository extraction checks
 
 - The CPU suite passed 40 tests on Ubuntu 22.04, Python 3.10, and LeRobot 0.4.4.
   The native round trip verifies that the source hashes and exported values
