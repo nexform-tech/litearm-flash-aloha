@@ -29,7 +29,10 @@ GRIP_CLOSED = 0.042726
 
 
 def hide_tcp_guides(stage):
-    """Hide visual references at the gripper mount in the capture layer."""
+    """Hide visual references at the gripper mount in the capture layer.
+
+    Keep these names in sync with ``occlusion_masking.simulation.visibility``.
+    """
     flange = GRIP.rsplit("/", 1)[0]
     for name in ("ee_vis", "tcp"):
         guide = UsdGeom.Imageable(stage.GetPrimAtPath(f"{flange}/{name}"))

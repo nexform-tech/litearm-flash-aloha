@@ -32,9 +32,10 @@ def sample_trajectory(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return absolute 8-channel commands and a phase per sample.
 
-    Positions and the gripper command are in radians. At each knot both
-    adjoining segments share velocity and zero acceleration. Componentwise
-    monotone interpolation keeps joint targets within their endpoint bounds.
+    Positions and the gripper command are in radians. The continuous quintic
+    reference joins each segment with shared velocity and zero acceleration.
+    Componentwise monotone interpolation keeps joint targets within their
+    endpoint bounds.
     """
     _, joints, openings = zip(*waypoints, strict=True)
     durations = np.asarray(durations, dtype=float)
@@ -48,12 +49,38 @@ def sample_trajectory(
             or not np.isfinite(knots).all() or np.any(knots[:, 7] < 0)
             or np.any(knots[:, 7] > gripper_span_rad)):
         raise ValueError("invalid scripted joint or gripper waypoints")
-    frames = np.maximum(1, np.rint(durations * fps).astype(int))
+    actions, frames = sample_joint_path(knots, durations, fps, MAX_SPEED_RAD_S, MAX_ACCEL_RAD_S2)
+    # Record the measured end of the deceleration after the final command.
+    # The observation in each row precedes that row's position target.
+    finish_frames = round(FINISH_SETTLE_S * fps)
+    finish = np.repeat(knots[-1][None], finish_frames, axis=0)
+    frames[-1] += finish_frames
+    return np.concatenate((actions, finish)), np.repeat(PHASES, frames)
+
+
+def sample_joint_path(knots, durations, rate_hz, max_speed, max_accel) -> tuple[np.ndarray, np.ndarray]:
+    """Blend a bounded position path and return samples and per-segment counts.
+
+    Position and limit units are per channel. Repeated positions create
+    stationary intervals. Compatible slopes at adjoining knots share a
+    tangent, the continuous reference has zero acceleration at every knot,
+    and the path endpoints have zero velocity.
+    """
+    knots = np.asarray(knots, dtype=float)
+    durations = np.asarray(durations, dtype=float)
+    max_speed = np.asarray(max_speed, dtype=float)
+    max_accel = np.asarray(max_accel, dtype=float)
+    if (knots.ndim != 2 or knots.shape[0] < 2 or knots.shape[1] == 0
+            or durations.shape != (len(knots) - 1,)
+            or max_speed.shape != (knots.shape[1],) or max_accel.shape != (knots.shape[1],)
+            or not np.isfinite(rate_hz) or rate_hz <= 0 or not np.isfinite(knots).all()
+            or any(not np.isfinite(values).all() or np.any(values <= 0)
+                   for values in (durations, max_speed, max_accel))):
+        raise ValueError("invalid joint path samples or limits")
+    frames = np.maximum(1, np.rint(durations * rate_hz).astype(int))
     delta = np.diff(knots, axis=0)
-    # The arm is allowed to flow through free-space waypoints. The fixed
-    # approach, contact and release dwells have zero tangents by construction.
     for _ in range(12):
-        seconds = frames / fps
+        seconds = frames / rate_hz
         slopes = delta / seconds[:, None]
         left, right = slopes[:-1], slopes[1:]
         velocities = np.zeros_like(knots)
@@ -82,8 +109,8 @@ def sample_trajectory(
         accel_bound = np.abs(a).max(axis=0) + jerk_bound * seconds[:, None] / 128
         speed_bound = np.abs(v).max(axis=0) + accel_bound * seconds[:, None] / 128
         stretch = np.maximum(
-            (speed_bound / MAX_SPEED_RAD_S).max(axis=1),
-            np.sqrt((accel_bound / MAX_ACCEL_RAD_S2).max(axis=1)),
+            (speed_bound / max_speed).max(axis=1),
+            np.sqrt((accel_bound / max_accel).max(axis=1)),
         )
         if np.all(stretch <= 1):
             break
@@ -97,9 +124,4 @@ def sample_trajectory(
         segment = knots[index] + u * start[index] + u**3 * (c3[index] + u * (c4[index] + u * c5[index]))
         segment[-1] = knots[index + 1]
         actions.append(segment)
-    # Record the measured end of the deceleration after the final command.
-    # The observation in each row precedes that row's position target.
-    finish_frames = round(FINISH_SETTLE_S * fps)
-    actions.append(np.repeat(knots[-1][None], finish_frames, axis=0))
-    frames[-1] += finish_frames
-    return np.concatenate(actions), np.repeat(PHASES, frames)
+    return np.concatenate(actions), frames

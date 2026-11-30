@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT.parent / "mujoco_sim_system/src"))
 
 from occlusion_masking.flash_aloha import FlashAlohaMasker  # noqa: E402
 from occlusion_masking.simulation import mujoco as mujoco_scene  # noqa: E402
+from occlusion_masking.simulation.visibility import OPERATOR_GROUP  # noqa: E402
 
 FRONT = "observation.images.front"
 WRIST = "observation.images.wrist"
@@ -98,7 +99,7 @@ def measure(run: Path, config: Path, output: Path, arm_root: Path, episodes: int
     output.mkdir(parents=True, exist_ok=True)
     surface_ids = [model.geom(key).id for key in ("table", "plate", "object_geom")]
     cube_id = model.geom("object_geom").id
-    operator_ids = np.flatnonzero(model.geom_group == mujoco_scene.OPERATOR_GROUP).tolist()
+    operator_ids = np.flatnonzero(model.geom_group == OPERATOR_GROUP).tolist()
     maskers = {name: FlashAlohaMasker(name, config) for name in CANDIDATES}
     rows = []
     with mujoco.Renderer(model, width=contract.width, height=contract.height) as renderer:

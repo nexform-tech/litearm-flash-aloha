@@ -23,9 +23,10 @@ from ..control.pick_place import PRECLOSE_OPENING, TOOL_TARGETS, rollout, start_
 from ..control.trajectory import TRAJECTORY_PROFILE
 from ..simulation.hand import HAND_PROFILE
 from ..simulation.mujoco import (
-    CAMERAS, CUBE_HALF, OPERATOR_GROUP, REFERENCE_CONTRACT, SIM_PROJECT, SUBSTEPS,
+    CAMERAS, CUBE_HALF, REFERENCE_CONTRACT, SIM_PROJECT, SUBSTEPS,
     CollectionContract, Replay, build_scene, write_projection_config,
 )
+from ..simulation.visibility import OPERATOR_GROUP
 
 TASK = "Pick up the small red cube and place it on the green plate."
 X_BOUNDS = (0.235, 0.365)

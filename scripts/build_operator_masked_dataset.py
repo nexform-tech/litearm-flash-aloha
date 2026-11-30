@@ -32,8 +32,9 @@ sys.path.insert(0, str(SIM_PROJECT / "src"))
 sys.path.insert(0, str(ROOT.parent / "mujoco_sim_system/src"))
 
 from occlusion_masking.simulation.mujoco import (  # noqa: E402
-    CollectionContract, OPERATOR_GROUP, Replay, build_scene,
+    CollectionContract, Replay, build_scene,
 )
+from occlusion_masking.simulation.visibility import OPERATOR_GROUP  # noqa: E402
 
 TASK = "Pick up the small red cube and place it on the green plate."
 
