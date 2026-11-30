@@ -8,8 +8,11 @@ Flash ALOHA workflow, from simulation collection to policy inference.
 | Install and verify Python dependencies | [Setup](setup.md) |
 | Preview or export a masked LeRobot v3 dataset | [Masking](masking.md) |
 | Generate or inspect simulated data | [Simulation](simulation.md) |
+| Tune BUS TABLE grasp order, basket placement, or motion curves | [BUS TABLE control](bus-table-control.md) |
+| Inspect BUS TABLE episode features and plan orientation coverage | [Bus Table dataset management](bus-table-dataset-management.md) |
 | Train a local policy and run ACT in MuJoCo | [ACT workflow](act-workflow.md) |
 | Compare operator masking with a SmolVLA 2 x 2 ablation | [Mask ablation report](mask-ablation.md) |
 | Find the six modules, the data fields and units, and the inference process boundaries | [Architecture](architecture.md) |
 | Repeat the two-episode MuJoCo and ACT smoke checks or review archived results | [Validation](validation.md) |
 | Identify external sources and licenses | [Provenance](provenance.md) |
+| Review bus-table planner failure modes and discarded improvement attempts | [Bus-table planner lessons](bus-table-planner-lessons.md) |

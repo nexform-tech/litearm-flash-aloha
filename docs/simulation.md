@@ -159,17 +159,23 @@ mkdir -p data
 BUS_RUN=$(mktemp -d "$PWD/data/bus_table.XXXXXXXX")
 BUS_ASSETS="$PWD/data/bus_table_scene_20261127_rim/assets"
 python scripts/preview_bus_table_scene.py \
-  --asset-root "$BUS_ASSETS" --seed 13 --out "$BUS_RUN/reset"
+  --asset-root "$BUS_ASSETS" --seed 219 --out "$BUS_RUN/reset"
 python scripts/run_bus_table_pilot.py \
-  --asset-root "$BUS_ASSETS" --seed 13 --video --out "$BUS_RUN/pilot"
+  --asset-root "$BUS_ASSETS" --seed 219 --video --out "$BUS_RUN/pilot"
 ```
 
-`scene_montage.png` shows the four cameras. `preview.json` records the seed,
-accepted XY and yaw, basket pose, scaled dimensions, and starting `qpos`.
-The pilot writes `summary.json`, `trace.json`, and a 60 FPS video with
-`--video`. Pass `--object plate`, `--object bowl` or `--object mug` to test
-one rim pickup. If the local checkouts use different paths, pass
-`--robot-xml` and the trusted local IK module through `--kinematics`.
+`scene_montage.png` shows the five configured cameras. `preview.json` records
+the seed, accepted XY and yaw, basket pose, scaled dimensions, and starting
+`qpos`. The camera contract follows the MuJoCo cube scene: `front` is a world
+camera above the far table edge with the image up axis along -X, and `wrist`
+is mounted on `grip_base_link` with the cube scene's local wrist pose. `top`,
+`side`, and `close` remain diagnostic views. The pilot writes `summary.json`,
+`trace.json`, and one 60 FPS video per recorded camera with `--video`
+(`pilot_front.mp4` and `pilot_wrist.mp4` by default). Pass `--camera front` or
+a comma-separated subset to record other views. Pass `--object plate`,
+`--object bowl` or `--object mug` to test one rim pickup. If the local
+checkouts use different paths, pass `--robot-xml` and the trusted local IK
+module through `--kinematics`.
 
 Build a fresh asset cache with `scripts/convert_simready_usd.py` and the
 pinned `assets` entries. The D00637 vessel and bowl retain 29 and 66
@@ -180,26 +186,21 @@ uses solid materials.
 [Scene configuration](../configs/bus_table_scene.json) · [D00637 source](https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00637/simready_usd/D00637.usd)
 
 The table surface is at world Z = 0.140 m. The fixed basket is centered at
-(0.303, 0.132) m, with a 269 × 217 mm footprint and a 70 mm rim. The plate,
-bowl, mug, and spoon start upright on the Y-negative side. Each seed samples
-XY and yaw from the following ranges, then checks the full rotated footprints.
-The sampler preserves a 22 mm gap between items and an 18 mm table-edge
-margin. It rejects the whole draw when any constraint fails, with a limit of
-256 attempts.
+(0.318, 0.132) m, with a 269 × 217 mm footprint and a 70 mm rim. The plate,
+bowl, and mug start upright and the spoon starts face up. The four items
+share one continuous center region on the Y-negative side, X from 0.185 to
+0.429 m and Y from −0.280 to −0.055 m. Each seed samples a center and yaw for
+each item, places the larger footprints first, and checks the rotated bounds
+against items already placed. The sampler preserves a 22 mm gap between items
+and an 18 mm table-edge margin. It tries up to 32 draws per item and restarts
+the layout up to the configured 256 attempts.
 
-| Item | Scaled size in mm (X × Y × Z) | Candidate X (m) | Candidate Y (m) | Yaw (degrees) | Grip and approach jaw gap |
-| --- | --- | --- | --- | --- | --- |
-| Double-eared vessel (plate) | 127 × 89 × 54 | 0.342 to 0.376 | −0.232 to −0.204 | −40 to −20 | Pinch one rim section, 28 mm |
-| Bowl | 76 × 76 × 37 | 0.224 to 0.272 | −0.087 to −0.059 | −30 to 14 | Pinch one rim section, 28 mm |
-| Mug | 52 × 78 × 66 | 0.351 to 0.399 | −0.079 to −0.055 | −123 to −99 | Pinch one rim section, 26 mm |
-| Spoon | 141 × 36 × 14 | 0.179 to 0.229 | −0.266 to −0.212 | −92 to −72 | Pinch the middle of the handle, 32 mm |
-
-For each vessel the inner pad enters the opening and the outer pad closes
-onto the same rim section from outside. The grasp check records both pad
-centers relative to that wall, the actual contact points, and the depth
-of the inner pad tip below the rim. It requires at least 5 mm of
-insertion. The fields `gripper_opening_m` and `approach_slide_m` describe
-each finger's inward travel from fully open.
+| Item | Scaled size in mm (X × Y × Z) | Yaw (degrees) |
+| --- | --- | --- |
+| Double-eared vessel (plate) | 127 × 89 × 54 | −44 to −16 |
+| Bowl | 76 × 76 × 37 | −38 to 22 |
+| Mug | 52 × 78 × 66 | −126 to −96 |
+| Spoon | 141 × 36 × 14 | −97 to −67 |
 
 For each episode, call `sample_layout(config, assets["sizes_m"], seed)` and
 `reset_scene(model, data, config, layout)` from
@@ -207,24 +208,39 @@ For each episode, call `sample_layout(config, assets["sizes_m"], seed)` and
 `build_scene_xml`. Hold the reset arm and gripper targets while the physics
 settles, then read object poses and targets. Store the seed and accepted poses
 with each episode, and use separate seed lists for train, validation, and
-closed-loop evaluation.
+closed-loop evaluation. [Scene implementation](../src/occlusion_masking/simulation/bus_table.py)
 
-Each `<object>_grasp` site is defined in the object frame. Its position
-represents the midpoint between the pads, site +Y is the jaw axis, and site +Z
-points in the approach direction. Read `site.xpos` and `site.xmat` after
-`mj_forward`. For this MJCF, the IK target for the robot `tcp` is
-`site.xpos - 0.096735 * site.xmat.reshape(3, 3)[:, 2]`. The pilot aligns
-40 mm above the grasp target and uses 45 mm for the mug. The four
-`<object>_release` sites use the same pad convention in the basket. The
-plate, bowl, mug and spoon release 16, 24, 23 and 26 mm above the basket
-floor. The pads leave each vessel from above after opening.
+The control guide covers grasp sites, route scoring, motion curves, and the
+three pilot recordings. [BUS TABLE control](bus-table-control.md)
 
-The pilot pre-closes the gripper in the descent and uses the shared quintic
-retimer through the lift, carry and lowering waypoints. It limits each arm
-joint to 2.05 rad/s and 8.0 rad/s² in the commands. Lifting requires at
-least 0.8 N on each pad for 24 ms. The rim pickups add bounded gripper
-effort at the end of closure and during transport. Retreat follows 24 ms
-clear of pad contact at the 0.10 N detection threshold. The episode passes when all
-selected objects are supported by the basket floor, have their +Z axis
-above horizontal, and stay within 0.5 mm and 1° of pose drift for 120 ms.
-[Scene implementation](../src/occlusion_masking/simulation/bus_table.py) · [Pilot controller](../src/occlusion_masking/control/bus_table.py)
+Failure analysis and the two discarded improvement attempts are recorded in
+[Bus-table planner failure lessons](bus-table-planner-lessons.md).
+
+## 6. Collect a LeRobot v3 bus-table dataset
+
+The collector writes the eight-dimensional contract state and action at 30 Hz
+with the `wrist` and `front` videos. The seven arm entries are radians and the
+gripper entry is the simulated slide travel in metres. The layout planner
+balances a pool of center and yaw draws so that both the 4 x 4 center histogram
+and every prefix of the plan cover the spawn region.
+
+```bash
+BUS_DATA=$(mktemp -d "$PWD/data/bus_table_lerobot.XXXXXXXX")
+python scripts/plan_bus_table_layouts.py \
+  --out "$BUS_DATA/layout_plan" --pool-size 20000 --count 1200
+python scripts/collect_bus_table_sim.py \
+  --plan "$BUS_DATA/layout_plan/layout_plan.json" \
+  --out "$BUS_DATA/worker0" --repo-id local/litearm_bus_table_w0 \
+  --workers 1 --worker-index 0 --deadline 13:00
+python scripts/finalize_bus_table_collection.py \
+  --root "$BUS_DATA" --repo-id local/litearm_bus_table \
+  --plan "$BUS_DATA/layout_plan/layout_plan.json"
+```
+
+Run one process per worker with disjoint `--worker-index` values and the same
+plan. Each worker writes a v3 shard under `worker<n>/lerobot_v3`; the
+finalizer aggregates the non-empty shards, verifies the native read-back, and
+writes `initial_positions/initial_positions_overview.png`, the planned
+`layout_overview.png`, `layout_coverage.png`, and `collection.json` with every
+accepted and rejected seed. `--deadline` stops new episodes at the given local
+time or epoch seconds, and `--episode-timeout-s` bounds one seed's route search.

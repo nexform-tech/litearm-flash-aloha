@@ -135,56 +135,76 @@ mkdir -p data
 BUS_RUN=$(mktemp -d "$PWD/data/bus_table.XXXXXXXX")
 BUS_ASSETS="$PWD/data/bus_table_scene_20261127_rim/assets"
 python scripts/preview_bus_table_scene.py \
-  --asset-root "$BUS_ASSETS" --seed 13 --out "$BUS_RUN/reset"
+  --asset-root "$BUS_ASSETS" --seed 219 --out "$BUS_RUN/reset"
 python scripts/run_bus_table_pilot.py \
-  --asset-root "$BUS_ASSETS" --seed 13 --video --out "$BUS_RUN/pilot"
+  --asset-root "$BUS_ASSETS" --seed 219 --video --out "$BUS_RUN/pilot"
 ```
 
-`scene_montage.png` 展示四个机位。`preview.json` 记录 seed、通过筛选的 XY 和
-偏航角、篮筐位姿、缩放后的尺寸和初始 `qpos`。试跑输出 `summary.json`、
-`trace.json`，加 `--video` 时录制 60 FPS 视频。用 `--object plate`、
-`--object bowl` 或 `--object mug` 可单独测试口沿抓取。若本地检出路径不同，
-用 `--robot-xml` 和 `--kinematics` 指向组合模型和可信的本地 IK 模块。
+`scene_montage.png` 展示五个已配置机位。`preview.json` 记录 seed、通过筛选的 XY 和
+偏航角、篮筐位姿、缩放后的尺寸和初始 `qpos`。相机约定沿用 MuJoCo 积木抓放场景：
+`front` 是位于远侧桌沿上方的世界相机，图像上方向沿 -X；
+`wrist` 装在 `grip_base_link` 上，采用积木场景的腕部相机局部位姿。
+`top`、`side` 和 `close` 仍作为诊断视角。试跑输出 `summary.json`、
+`trace.json`，加 `--video` 时每个录制机位输出一段 60 FPS 视频，默认是
+`pilot_front.mp4` 和 `pilot_wrist.mp4`。用 `--camera front` 或逗号分隔的机位
+子集可录制其他视角。用 `--object plate`、`--object bowl` 或 `--object mug`
+可单独测试口沿抓取。若本地检出路径不同，用 `--robot-xml` 和 `--kinematics`
+指向组合模型和可信的本地 IK 模块。
 
 用 `scripts/convert_simready_usd.py` 和配置中固定版本的 `assets` 条目重新转换资产。
 D00637 和碗分别保留源资产的 29 和 66 个碰撞分块。杯子保留可视网格，碰撞模型由杯底、
 24 片杯壁和独立杯把组成，名义内口径为 48 mm。预览使用纯色材质。
 [场景配置](../configs/bus_table_scene.json) · [D00637 源资产](https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00637/simready_usd/D00637.usd)
 
-桌面世界坐标 Z = 0.140 m。固定网篮中心为 (0.303, 0.132) m，外轮廓为
-269 × 217 mm，篮沿高 70 mm。盘、碗、杯和勺均开口朝上，摆在 Y 负侧。每个 seed
-从下表抽取 XY 与偏航角，再检查旋转后的完整占地。物品之间至少留 22 mm，桌边
-至少留 18 mm。任一条件失败就重新抽取整组，最多尝试 256 次。
+桌面世界坐标 Z = 0.140 m。固定网篮中心为 (0.318, 0.132) m，外轮廓为
+269 × 217 mm，篮沿高 70 mm。盘、碗、杯开口朝上，勺面朝上。四件物品共用 Y 负侧
+一片连续的中心采样区，X 为 0.185 至 0.429 m，Y 为 −0.280 至 −0.055 m。每个
+seed 为物品抽取中心与偏航角，按占地从大到小摆放并检查旋转后的占地边界。物品之间
+至少留 22 mm，桌边至少留 18 mm。单件最多尝试 32 个位置，整组最多尝试配置中的
+256 次。
 
-| 物品 | 缩放后尺寸（X × Y × Z，mm） | X 候选范围（m） | Y 候选范围（m） | 偏航角（°） | 抓取方式和进给指间距 |
-| --- | --- | --- | --- | --- | --- |
-| 双耳深碟（盘） | 127 × 89 × 54 | 0.342 至 0.376 | −0.232 至 −0.204 | −40 至 −20 | 从内外夹同一段口沿，28 mm |
-| 碗 | 76 × 76 × 37 | 0.224 至 0.272 | −0.087 至 −0.059 | −30 至 14 | 从内外夹同一段口沿，28 mm |
-| 杯 | 52 × 78 × 66 | 0.351 至 0.399 | −0.079 至 −0.055 | −123 至 −99 | 从内外夹同一段口沿，26 mm |
-| 勺 | 141 × 36 × 14 | 0.179 至 0.229 | −0.266 至 −0.212 | −92 至 −72 | 夹勺柄中点，32 mm |
-
-抓取器皿时，内侧指垫伸入口内，外侧指垫在同一段口沿外面闭合。检查记录两指垫中心在
-口沿的哪一侧、实际接触点，以及内侧指尖低于口沿的距离。通过检查需要插入至少 5 mm。
-`gripper_opening_m` 和 `approach_slide_m` 均为单指从全开位置向内移动的距离。
+| 物品 | 缩放后尺寸（X × Y × Z，mm） | 偏航角（°） |
+| --- | --- | --- |
+| 双耳深碟（盘） | 127 × 89 × 54 | −44 至 −16 |
+| 碗 | 76 × 76 × 37 | −38 至 22 |
+| 杯 | 52 × 78 × 66 | −126 至 −96 |
+| 勺 | 141 × 36 × 14 | −97 至 −67 |
 
 每回合通过 `occlusion_masking.simulation.bus_table` 的
 `sample_layout(config, assets["sizes_m"], seed)` 抽取布局，再调用
 `reset_scene(model, data, config, layout)` 复位。复用 `build_scene_xml`
 生成并编译的模型。保持复位关节与夹爪目标，等仿真稳定后再读取物体位姿和抓取目标。
 随回合保留 seed 和通过筛选的位姿，训练、验证和闭环评测各使用独立的 seed 清单。
+[场景实现](../src/occlusion_masking/simulation/bus_table.py)
 
-`<object>_grasp` 在物体局部坐标系中定义。其位置是两指垫的中点，site 的 +Y 为
-夹合轴，+Z 指向进给方向。调用 `mj_forward` 后读取 `site.xpos` 和
-`site.xmat`。在当前 MJCF 中，机械臂 `tcp` 的 IK 目标位置为
-`site.xpos - 0.096735 * site.xmat.reshape(3, 3)[:, 2]`。试跑先在抓取目标
-上方 40 mm 对准，杯子使用 45 mm。篮内四个 `<object>_release` 使用相同的
-指垫坐标。盘、碗、杯和勺分别在篮底上方 16、24、23 和 26 mm 释放。松开器皿后，指垫
-先向上退出开口。
+控制文档说明抓取位姿、路线评分、运动曲线及三个试跑录像。[BUS TABLE 控制](bus-table-control.zh-CN.md)
 
-夹爪在下降阶段预闭合。抬升、搬运和下降路点共用一条五次插值轨迹，并按每轴
-2.05 rad/s 的速度和 8.0 rad/s² 的加速度上限重定时。双侧指垫各保持至少 0.8 N
-的接触力 24 ms 后才抬升。夹口沿时，闭合末段和搬运期间增加有上限的夹持力指令。松开
-后连续 24 ms 无达到 0.10 N 阈值的指垫接触才撤离。
-验收要求物体受到篮底支撑、局部 +Z 轴朝向水平面上方，且连续 120 ms 内位姿漂移小于
-0.5 mm 和 1°。
-[场景实现](../src/occlusion_masking/simulation/bus_table.py) · [试跑控制器](../src/occlusion_masking/control/bus_table.py)
+失败分析与两次已丢弃的改进尝试见
+[BUS TABLE 规划器失败经验](bus-table-planner-lessons.zh-CN.md)。
+
+## 6. 采集 LeRobot v3 BUS TABLE 数据集
+
+采集器按 30 Hz 写入 8 维契约状态和动作，以及 `wrist`、`front` 两路视频。
+七个机械臂分量单位为弧度，夹爪分量为仿真直线行程，单位为米。布局规划器
+在中心与偏航的候选池上做均衡选择，使 4 × 4 中心直方图和计划的每个前缀都能覆盖
+采样区。
+
+```bash
+BUS_DATA=$(mktemp -d "$PWD/data/bus_table_lerobot.XXXXXXXX")
+python scripts/plan_bus_table_layouts.py \
+  --out "$BUS_DATA/layout_plan" --pool-size 20000 --count 1200
+python scripts/collect_bus_table_sim.py \
+  --plan "$BUS_DATA/layout_plan/layout_plan.json" \
+  --out "$BUS_DATA/worker0" --repo-id local/litearm_bus_table_w0 \
+  --workers 1 --worker-index 0 --deadline 13:00
+python scripts/finalize_bus_table_collection.py \
+  --root "$BUS_DATA" --repo-id local/litearm_bus_table \
+  --plan "$BUS_DATA/layout_plan/layout_plan.json"
+```
+
+每个 worker 使用互不相同的 `--worker-index` 和同一份计划并行采集，各自在
+`worker<n>/lerobot_v3` 写入一个 v3 分片。汇总脚本合并非空分片，回读验证原生数据集，
+并写出 `initial_positions/initial_positions_overview.png`、计划阶段的
+`layout_overview.png`、`layout_coverage.png`，以及记录全部接受与拒绝 seed 的
+`collection.json`。`--deadline` 按本地时间或 epoch 秒停止启动新回合，
+`--episode-timeout-s` 限制单个 seed 的路径搜索时长。
