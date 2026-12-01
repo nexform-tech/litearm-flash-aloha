@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip("torch")
 pytest.importorskip("mujoco")
 
-from occlusion_masking.inference.bus_table import ITEMS, read_start_positions, select_episodes, settled
+from simulation.inference.bus_table import ITEMS, read_start_positions, select_episodes, settled
 
 
 def write_positions(path, episodes):

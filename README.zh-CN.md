@@ -14,7 +14,7 @@ source .venv/bin/activate
 python -m pip install -e .
 python - <<'PY'
 import numpy as np
-from occlusion_masking import FlashAlohaMasker
+from masking import FlashAlohaMasker
 
 camera = 'observation.images.front'
 masker = FlashAlohaMasker('overhead_left_edge', 'configs/flash_region_example.yaml')
@@ -53,7 +53,7 @@ python scripts/deploy_bus_table.py \
   --device cuda --lookahead-steps 2 --blend-steps 4
 ```
 
-打开终端打印的 `Trace viewer` 地址。部署会在 `data/` 下创建新目录，将正视和腕部画面
+打开终端打印的 `Trace viewer` 地址。部署会在 `data/simulation/` 下创建新目录，将正视和腕部画面
 保存进 `rollout.mp4`，同时记录可回放的 `timeline/`。回合结束后按 Ctrl+C 关闭看板。
 需要录完自动退出时用 `--no-view`。训练场景路径、同步对照和产物校验见部署指南。
 [Bus Table 部署与回放](docs/deployment-trace-viewer.zh-CN.md#3-录制-bus-table-回合并实时观看)
@@ -106,19 +106,17 @@ SmolVLA 动作专家使用 `scripts/train_smolvla_action_expert.py`。保留完�
 
 | 模块 | 位置 | 职责 |
 | --- | --- | --- |
-| 仿真 | `src/occlusion_masking/simulation/`、`isaac/pick_place_scene.py` | 为采集和评测提供共用的场景复位、相机渲染和标定。 |
-| 控制 | `src/occlusion_masking/control/` | 脚本抓放、轨迹采样和夹爪门控。 |
-| 数采 | `src/occlusion_masking/collection/`、`isaac/collect_flash_aloha.py` | 录制回合、导出 LeRobot、按空间划分数据并校验。 |
-| 遮罩 | `src/occlusion_masking/masking.py`、`src/occlusion_masking/flash_aloha.py` | 共用的 `FlashTransform`、固定区域遮罩和经标定的 FK 投影。 |
-| 训练 | `src/occlusion_masking/training/` | 策略配方、训练指标和 checkpoint。 |
-| 推理 | `src/occlusion_masking/inference/`、`isaac/eval_policy.py` | 加载 checkpoint、预测动作和运行仿真闭环。 |
+| 仿真 | `src/simulation/` | MuJoCo 与 Isaac Sim 的 `collection/`、`control/` 和 `inference/`。 |
+| 共用支持 | `src/shared/` | LeRobot 数据读写、checkpoint 加载和部署日志。 |
+| 遮罩 | `src/masking/` | 共用的 `FlashTransform`、固定区域遮罩和经标定的 FK 投影。 |
+| 训练 | `src/training/` | 策略配方、训练指标和 checkpoint。 |
 
-主机端命令放在 `scripts/`，纳入版本管理的配方与标定放在 `configs/`。数据集、日志和
-checkpoint 写到 `data/` 下的新目录或仓库外的新目录。[架构说明](docs/architecture.zh-CN.md)
+主机与 Isaac 入口直接导入仿真工作流。配方和模板放在 `configs/`。每次运行写入
+`data/simulation/` 或仓库外的新目录。 [架构说明](docs/architecture.zh-CN.md)
 
 ## 数据与运行产物
 
-- **观测与动作。** `observation.images.front` 和 `observation.images.wrist` 保存两路相机数据。`observation.state` 和 `action` 各有八个值，依次为七个关节及 `gripper.pos`。机械臂动作为弧度制绝对关节目标。小红块工作流使用弧度制夹爪开度，闭合时为零。Bus Table 使用米制夹爪滑动位移。从运行目录的 `collection.json` 读取单位、量程和 FPS。[数据契约](docs/architecture.zh-CN.md#数据集字段与时序)
+- **观测与动作。** `observation.images.front` 和 `observation.images.wrist` 保存两路相机数据。`observation.state` 和 `action` 各有八个值，依次为七个关节及 `gripper.pos`。机械臂动作为弧度制绝对关节目标。小红块仿真使用弧度制夹爪开度，Bus Table 仿真使用米制夹爪滑动位移。从运行目录的 `collection.json` 读取单位、量程和 FPS。[数据契约](docs/architecture.zh-CN.md#数据集字段与时序)
 - **采集。** `collection.json` 记录场景和通过验收的回合。`attempts.jsonl` 记录采集尝试。`dataset_validation.json` 报告数据行对齐、分组覆盖和视频 PTS 误差。
 - **训练与推理。** `artifacts.json` 指向训练配置、日志和 checkpoint。checkpoint 的 `train_config.json` 可用于核对训练回合。闭环的 `result.json` 记录实际执行步数、停止原因和仿真落篮结果。Bus Table 还会保存 `trace.npz`、回放事件、编码诊断和运行摘要 `summary.json`。
 

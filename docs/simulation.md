@@ -220,11 +220,11 @@ the layout up to the configured 256 attempts.
 
 For each episode, call `sample_layout(config, assets["sizes_m"], seed)` and
 `reset_scene(model, data, config, layout)` from
-`occlusion_masking.simulation.bus_table`. Reuse the compiled model from
+`simulation.bus_table`. Reuse the compiled model from
 `build_scene_xml`. Hold the reset arm and gripper targets while the physics
 settles, then read object poses and targets. Store the seed and accepted poses
 with each episode, and use separate seed lists for train, validation, and
-closed-loop evaluation. [Scene implementation](../src/occlusion_masking/simulation/bus_table.py)
+closed-loop evaluation. [Scene implementation](../src/simulation/bus_table.py)
 
 The control guide covers grasp sites, route scoring, motion curves, and the
 three pilot recordings. [BUS TABLE control](bus-table-control.md)

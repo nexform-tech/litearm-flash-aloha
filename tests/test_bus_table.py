@@ -7,8 +7,8 @@ import pytest
 
 mujoco = pytest.importorskip("mujoco")
 
-from occlusion_masking.control.bus_table_route import DropTarget, rank_routes, transfer_curve
-from occlusion_masking.simulation.bus_table import (
+from simulation.control.bus_table_route import DropTarget, rank_routes, transfer_curve
+from simulation.bus_table import (
     build_scene_xml,
     footprint_half_extents,
     oriented_footprints_separated,
@@ -16,7 +16,7 @@ from occlusion_masking.simulation.bus_table import (
     rotate_xy,
     sample_layout,
 )
-from occlusion_masking.simulation.visibility import COLLISION_GROUP
+from simulation.visibility import COLLISION_GROUP
 
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs/bus_table_scene.json"

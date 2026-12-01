@@ -19,10 +19,10 @@ from pathlib import Path
 
 import numpy as np
 
-from occlusion_masking.flash_aloha import (
+from masking.flash_aloha import (
     FlashAlohaMasker, require_masking_contract,
 )
-from occlusion_masking.flash_aloha_eval import load_frame
+from masking.flash_aloha_eval import load_frame
 
 
 def digest(array: np.ndarray) -> str:

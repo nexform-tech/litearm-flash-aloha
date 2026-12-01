@@ -96,7 +96,7 @@ files in that case as a partial run.
 | --- | --- |
 | `--episodes 467:468` | Selects ID 467 from the supplied catalog. The end of the range is exclusive. Episode IDs come from that catalog. |
 | `--start-positions PATH` | Reads an archived `initial_positions.csv` in place of a catalog. For the reference training archive, `--episodes 0:1` selects the episode with scene seed 219. |
-| `--out PATH` | Creates a fresh directory at the given path. When omitted, deployment creates a unique `data/bus_table_deploy_*` directory. |
+| `--out PATH` | Creates a fresh directory at the given path. When omitted, deployment creates a unique `data/simulation/bus_table_deploy_*` directory. |
 | `--view-port PORT` | Sets a specific local port. The default chooses a free port and prints the actual address. |
 | `--no-view` | Records video and events, writes the summary, and exits after the rollout. Use it with `--limit` to run a batch from the selected split. |
 | `--inference-mode sync` | Runs the synchronous baseline with the same recording and viewer options. |

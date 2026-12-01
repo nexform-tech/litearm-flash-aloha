@@ -15,7 +15,7 @@ Flash ALOHA workflow, from simulation collection to policy inference.
 | Instrument a new policy or executor | [Extend deployment tracing](deployment-trace-development.md) |
 | Train a local policy and run ACT in MuJoCo | [ACT workflow](act-workflow.md) |
 | Compare operator masking with a SmolVLA 2 x 2 ablation | [Mask ablation report](mask-ablation.md) |
-| Find the six modules, the data fields and units, and the inference process boundaries | [Architecture](architecture.md) |
+| Find the workflow modules, the data fields and units, and the inference process boundaries | [Architecture](architecture.md) |
 | Repeat the two-episode MuJoCo and ACT smoke checks or review archived results | [Validation](validation.md) |
 | Identify external sources and licenses | [Provenance](provenance.md) |
 | Review bus-table planner failure modes and discarded improvement attempts | [Bus-table planner lessons](bus-table-planner-lessons.md) |

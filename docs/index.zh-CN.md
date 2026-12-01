@@ -14,7 +14,7 @@
 | 接入新的策略或执行器 | [部署追踪扩展开发指南](deployment-trace-development.zh-CN.md) |
 | 本地训练策略并在 MuJoCo 验证 ACT | [ACT 工作流](act-workflow.zh-CN.md) |
 | 用 SmolVLA 2 x 2 消融比较操作者遮罩 | [遮罩消融报告](mask-ablation.zh-CN.md) |
-| 查询六个模块、数据字段与单位、推理进程边界 | [架构](architecture.zh-CN.md) |
+| 查询工作流模块、数据字段与单位、推理进程边界 | [架构](architecture.zh-CN.md) |
 | 复跑两个回合的 MuJoCo 和 ACT 冒烟，或查阅归档结果 | [验证](validation.zh-CN.md) |
 | 确认外部来源与许可 | [来源](provenance.zh-CN.md) |
 | 查阅 BUS TABLE 规划器失败模式与已丢弃的改进尝试 | [BUS TABLE 规划器失败经验](bus-table-planner-lessons.zh-CN.md) |

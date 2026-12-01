@@ -16,7 +16,7 @@ source .venv/bin/activate
 python -m pip install -e .
 python - <<'PY'
 import numpy as np
-from occlusion_masking import FlashAlohaMasker
+from masking import FlashAlohaMasker
 
 camera = 'observation.images.front'
 masker = FlashAlohaMasker('overhead_left_edge', 'configs/flash_region_example.yaml')
@@ -60,7 +60,7 @@ python scripts/deploy_bus_table.py \
 ```
 
 Open the `Trace viewer` address printed in the terminal. The deployment creates
-a fresh directory under `data/`, saves the front and wrist views in
+a fresh directory under `data/simulation/`, saves the front and wrist views in
 `rollout.mp4`, and records a replayable `timeline/`. After the rollout, use
 Ctrl+C to close the viewer. Use `--no-view` for a run that exits after recording.
 For training-scene input paths, synchronous comparison, and artifact checks,
@@ -123,20 +123,18 @@ match the mask configuration and input camera geometry at inference.
 
 | Module | Location | Responsibility |
 | --- | --- | --- |
-| Simulation | `src/occlusion_masking/simulation/`, `isaac/pick_place_scene.py` | Scene reset, camera rendering, and calibration shared by collection and evaluation. |
-| Control | `src/occlusion_masking/control/` | Scripted pick-and-place, trajectory sampling, and gripper gates. |
-| Collection | `src/occlusion_masking/collection/`, `isaac/collect_flash_aloha.py` | Episode recording, LeRobot export, spatial split, and dataset verification. |
-| Masking | `src/occlusion_masking/masking.py`, `src/occlusion_masking/flash_aloha.py` | Shared `FlashTransform`, fixed regions, and calibrated FK projection. |
-| Training | `src/occlusion_masking/training/` | Policy recipes, metrics, and checkpoints. |
-| Inference | `src/occlusion_masking/inference/`, `isaac/eval_policy.py` | Checkpoint loading, action prediction, and simulated rollouts. |
+| Simulation | `src/simulation/` | `collection/`, `control/`, and `inference/` for MuJoCo and Isaac Sim. |
+| Shared support | `src/shared/` | LeRobot I/O, checkpoint loading, and deployment traces. |
+| Masking | `src/masking/` | Shared `FlashTransform`, fixed regions, and calibrated FK projection. |
+| Training | `src/training/` | Policy recipes, metrics, and checkpoints. |
 
-Host commands live in `scripts/`. Tracked recipes and calibration live in
-`configs/`. Write generated datasets, logs, and checkpoints to fresh directories
-under `data/` or outside the checkout. [Architecture](docs/architecture.md)
+The existing `scripts/` and Isaac commands forward to the workflow modules.
+Keep tracked recipes and templates in `configs/`. Write runs to fresh folders
+under `data/simulation/` or outside the checkout. [Architecture](docs/architecture.md)
 
 ## Data and run artifacts
 
-- **Observations and actions.** `observation.images.front` and `observation.images.wrist` hold the camera streams. `observation.state` and `action` each have eight values ordered as seven joints and `gripper.pos`. Arm targets are absolute joint positions in radians. The small-cube workflow expresses gripper opening in radians, with zero closed. Bus Table records the gripper slide in metres. Read the units, range, and FPS from the run's `collection.json`. [Data contract](docs/architecture.md#dataset-fields-and-timing)
+- **Observations and actions.** `observation.images.front` and `observation.images.wrist` hold the camera streams. `observation.state` and `action` each have eight values ordered as seven joints and `gripper.pos`. Arm targets are absolute joint positions in radians. The small-cube simulator expresses gripper opening in radians and the Bus Table simulator records slide travel in metres. Read the units, range, and FPS from the run's `collection.json`. [Data contract](docs/architecture.md#dataset-fields-and-timing)
 - **Collection.** `collection.json` describes the scene and accepted episodes. `attempts.jsonl` records attempts. `dataset_validation.json` reports row alignment, split coverage, and video PTS error.
 - **Training and inference.** `artifacts.json` locates the training configuration, logs, and checkpoint. Use the checkpoint's `train_config.json` to identify its training episodes. The rollout `result.json` records executed steps, stop reason, and simulated placement outcome. Bus Table adds `trace.npz`, replay events, encoder diagnostics, and a run-level `summary.json`.
 

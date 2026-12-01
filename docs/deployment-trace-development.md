@@ -82,7 +82,7 @@ TRACE_EXAMPLE_DIR="$(mktemp -d "$PWD/data/trace-adapter.XXXXXXXX")"
 PYTHONPATH=src TRACE_EXAMPLE_DIR="$TRACE_EXAMPLE_DIR" python - <<'PY'
 import os
 from pathlib import Path
-from occlusion_masking.inference.deployment_trace import TraceRecorder
+from shared.deployment_trace import TraceRecorder
 
 root = Path(os.environ["TRACE_EXAMPLE_DIR"])
 metadata = {

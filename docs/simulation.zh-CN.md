@@ -184,12 +184,12 @@ seed 为物品抽取中心与偏航角，按占地从大到小摆放并检查旋
 | 杯 | 52 × 78 × 66 | −126 至 −96 |
 | 勺 | 141 × 36 × 14 | −97 至 −67 |
 
-每回合通过 `occlusion_masking.simulation.bus_table` 的
+每回合通过 `simulation.bus_table` 的
 `sample_layout(config, assets["sizes_m"], seed)` 抽取布局，再调用
 `reset_scene(model, data, config, layout)` 复位。复用 `build_scene_xml`
 生成并编译的模型。保持复位关节与夹爪目标，等仿真稳定后再读取物体位姿和抓取目标。
 随回合保留 seed 和通过筛选的位姿，训练、验证和闭环评测各使用独立的 seed 清单。
-[场景实现](../src/occlusion_masking/simulation/bus_table.py)
+[场景实现](../src/simulation/bus_table.py)
 
 控制文档说明抓取位姿、路线评分、运动曲线及三个试跑录像。[BUS TABLE 控制](bus-table-control.zh-CN.md)
 

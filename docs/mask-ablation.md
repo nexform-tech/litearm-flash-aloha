@@ -48,7 +48,7 @@ run directory is `data/runs/mask_ablation_20261126.CA6yocWw/`, and
 
 ## 3. Algorithmic mask
 
-The mask is the Flash ALOHA `FlashTransform` from `src/occlusion_masking/`. It
+The mask is the Flash ALOHA `FlashTransform` from `src/masking/`. It
 is computed from the observation's own seven joint values, blackens the masked
 pixels, and is applied identically when exporting training frames and when
 deploying. The strategy `operator_mask` combines two operations:

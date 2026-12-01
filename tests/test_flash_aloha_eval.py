@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from occlusion_masking.flash_aloha_eval import (
+from masking.flash_aloha_eval import (
     CLASS_CODES, part_available, required_parts, score_mask,
 )
 

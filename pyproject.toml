@@ -24,9 +24,10 @@ test = ["pytest>=7", "torch>=2.2.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+namespaces = false
 
 [tool.setuptools.package-data]
-"occlusion_masking.inference" = ["trace_web/*.html", "trace_web/*.css", "trace_web/*.mjs"]
+shared = ["trace_web/*.html", "trace_web/*.css", "trace_web/*.mjs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

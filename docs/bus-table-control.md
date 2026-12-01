@@ -30,7 +30,7 @@ rim during extraction. A two-point curve is usable when the swept path has
 clearance and consecutive tool poses admit continuous IK solutions. The
 current controller blends lift and descent into the curve so that the
 fingers can enter and leave the grasp vertically while the arm turns smoothly
-through the transfer. [Curve implementation](../src/occlusion_masking/control/bus_table_route.py#L50)
+through the transfer. [Curve implementation](../src/simulation/control/bus_table_route.py#L50)
 
 ## 2. Plan the entire episode before the first pickup
 
@@ -62,9 +62,9 @@ those waypoints for the recording. Each carry begins at the grasp TCP and ends
 at the release TCP. After opening, the next empty-tool curve starts at that
 release pose and joins extraction to the next approach. After the last release,
 the controller extracts vertically and checks basket support and settling.
-[Target poses](../src/occlusion_masking/control/bus_table_route.py#L72) ·
-[Pilot planner and executor](../src/occlusion_masking/control/bus_table.py#L319) ·
-[Collection entry point](../src/occlusion_masking/collection/bus_table.py#L426)
+[Target poses](../src/simulation/control/bus_table_route.py#L72) ·
+[Pilot planner and executor](../src/simulation/control/bus_table.py#L319) ·
+[Collection entry point](../src/simulation/collection/bus_table.py#L426)
 
 ## 3. Extend the layout and share the spawn region
 
@@ -85,7 +85,7 @@ All items start face up and stay on the pickup side. All 1,024 layouts in
 the geometry check passed the clearance constraints. In 354 layouts, multiple
 object centers fell in the same quadrant. Each object appeared in all four
 quadrants. Collection acceptance also requires a validated motion.
-[Layout sampler](../src/occlusion_masking/simulation/bus_table.py#L69) ·
+[Layout sampler](../src/simulation/bus_table.py#L69) ·
 [Regression tests](../tests/test_bus_table.py)
 
 ## 4. Choose the next grasp and basket placement together
@@ -117,8 +117,8 @@ result applies to the discrete candidates and nominal TCP path lengths under
 this rule. The curve parameters used by IK may differ from the ranking
 parameters. Measure executed travel from
 `trace.json` when comparing actual motion.
-[Candidate generation and scoring](../src/occlusion_masking/control/bus_table_route.py#L83) ·
-[Search and preview](../src/occlusion_masking/control/bus_table.py#L319)
+[Candidate generation and scoring](../src/simulation/control/bus_table_route.py#L83) ·
+[Search and preview](../src/simulation/control/bus_table.py#L319)
 
 ## 5. Blend the curve and retime joint commands
 
@@ -165,9 +165,9 @@ commanded velocity in the derivative term. Arm actuator commands are clipped
 to `[-60, 60]` in model actuator units. The speed and acceleration limits apply
 to the joint reference. Tracking and contact behavior are assessed in the
 physics replay.
-[Curve and sampling](../src/occlusion_masking/control/bus_table_route.py#L45) ·
-[IK and tracking](../src/occlusion_masking/control/bus_table.py) ·
-[Joint retimer](../src/occlusion_masking/control/trajectory.py#L60)
+[Curve and sampling](../src/simulation/control/bus_table_route.py#L45) ·
+[IK and tracking](../src/simulation/control/bus_table.py) ·
+[Joint retimer](../src/simulation/control/trajectory.py#L60)
 
 ## 6. Gate pickup, release, and settling
 
@@ -182,7 +182,7 @@ For rim grasps, the controller adds bounded holding effort at the end of
 closure and during transport. Contact and settling gates retain the short
 holds needed to confirm grasp and release. The reported forces and timings
 are measurements for this MuJoCo model. Physical friction, tracking, and
-contact thresholds require hardware validation. [Contact and settling checks](../src/occlusion_masking/control/bus_table.py)
+contact thresholds require hardware validation. [Contact and settling checks](../src/simulation/control/bus_table.py)
 
 ## 7. Reproduce and inspect the three pilots
 

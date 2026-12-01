@@ -1,13 +1,13 @@
 import numpy as np
 
-from occlusion_masking.experiments import (
+from training.experiments import (
     BAND_CORNERS, HAND_CORNERS, SIDE_LEFT, SIDE_RIGHT, build_masker,
 )
-from occlusion_masking.geometry import Camera
-from occlusion_masking.masking import (
+from masking.geometry import Camera
+from masking.transform import (
     BlankCamera, FixedRegion, MaskAugment, Masker, ProjectPolygon, ZeroProprioception,
 )
-from occlusion_masking.synth import SynthConfig, sample_episode
+from simulation.synth import SynthConfig, sample_episode
 
 
 def make_scene(seed=0):

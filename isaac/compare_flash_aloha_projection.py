@@ -14,8 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
-from occlusion_masking.flash_aloha import FlashAlohaMasker
-from occlusion_masking.flash_aloha_eval import load_frame, score_mask
+from masking.flash_aloha import FlashAlohaMasker
+from masking.flash_aloha_eval import load_frame, score_mask
 
 STRATEGIES = ("end_effector", "end_effector_tuned")
 METRICS = ("operator_coverage", "mask_pct", "plate_visible_ratio",

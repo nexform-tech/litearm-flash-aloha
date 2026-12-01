@@ -27,11 +27,11 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from occlusion_masking.data import generate_episodes  # noqa: E402
-from occlusion_masking.experiments import (  # noqa: E402
+from simulation.collection.synthetic import generate_episodes  # noqa: E402
+from training.experiments import (  # noqa: E402
     evaluate_with_saliency, train_condition, transform_for,
 )
-from occlusion_masking.synth import SynthConfig  # noqa: E402
+from simulation.synth import SynthConfig  # noqa: E402
 
 CONDITIONS = ("raw", "mask_hand_band", "mask_full", "inpaint_bg")
 

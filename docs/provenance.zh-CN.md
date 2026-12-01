@@ -4,7 +4,7 @@
 
 ## 遮罩方法
 
-`src/occlusion_masking/flash_aloha.py` 和 `configs/flash_aloha_litearm/` 将
+`src/masking/flash_aloha.py` 和 `configs/flash_aloha_litearm/` 将
 Flash ALOHA 的策略格式与投影约定改编到单臂 LiteArm。上游快照是
 `aec35bb7d29bf16fe360fd5abe71f976356b5a24`。上游 MIT 声明适用于上游
 材料。 [项目与论文](https://johnyao93.github.io/flash-aloha/) · [上游源码](https://github.com/JohnYao93/flash-aloha/tree/aec35bb7d29bf16fe360fd5abe71f976356b5a24) · [MIT 声明](../licenses/flash-aloha-MIT.txt)

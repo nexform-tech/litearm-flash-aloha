@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 
-from occlusion_masking.policy import (
+from training.policy import (
     ChunkPolicy, direction_accuracy, success_from_chunks,
 )
 

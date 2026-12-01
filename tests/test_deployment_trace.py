@@ -7,9 +7,9 @@ from urllib.request import urlopen
 import numpy as np
 import pytest
 
-from occlusion_masking.control.action_chunks import ActionChunkScheduler, ChunkDiscard, ChunkUse
-from occlusion_masking.inference.deployment_trace import EVENTS, MANIFEST, TraceRecorder
-from occlusion_masking.inference.trace_viewer import TraceSource, serve_trace
+from shared.action_chunks import ActionChunkScheduler, ChunkDiscard, ChunkUse
+from shared.deployment_trace import EVENTS, MANIFEST, TraceRecorder
+from shared.trace_viewer import TraceSource, serve_trace
 
 
 def test_chunk_switch_keeps_exact_three_of_eight_steps():

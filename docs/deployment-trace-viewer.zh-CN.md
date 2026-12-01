@@ -76,7 +76,7 @@ MUJOCO_GL=egl python scripts/deploy_bus_table.py \
 | --- | --- |
 | `--episodes 467:468` | 从传入的目录索引中选中编号 467。范围右端不包含，编号以该目录索引为准。 |
 | `--start-positions PATH` | 从原始归档的 `initial_positions.csv` 读取摆位。参考训练归档可用 `--episodes 0:1` 选中场景种子 219 的回合。 |
-| `--out PATH` | 在指定位置创建新目录。省略时在 `data/` 下创建独立的 `bus_table_deploy_*` 目录。 |
+| `--out PATH` | 在指定位置创建新目录。省略时在 `data/simulation/` 下创建独立的 `bus_table_deploy_*` 目录。 |
 | `--view-port PORT` | 指定本地端口。默认选一个可用端口并打印实际地址。 |
 | `--no-view` | 保存录像、事件和摘要，回合结束后退出。可配合 `--limit` 批量运行所选分组。 |
 | `--inference-mode sync` | 用相同的录像和看板选项运行同步对照。 |

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import yaml
 
-from occlusion_masking.flash_aloha import (
+from masking.flash_aloha import (
     FlashAlohaMasker, StubArm, load_masking_config, require_masking_contract,
 )
 

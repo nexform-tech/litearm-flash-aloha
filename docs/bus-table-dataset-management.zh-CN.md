@@ -219,8 +219,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, "src")
-from occlusion_masking.collection.lerobot import open_dataset
-from occlusion_masking.collection.verify import verify_videos
+from shared.lerobot import open_dataset
+from shared.video import verify_videos
 
 dataset = open_dataset(Path(sys.argv[1]), "torchcodec")
 height, width, _ = dataset.features["observation.images.front"]["shape"]
