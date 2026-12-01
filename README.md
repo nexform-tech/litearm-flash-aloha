@@ -2,8 +2,8 @@ English | [简体中文](README.zh-CN.md)
 
 LiteArm Flash ALOHA helps robotics developers prepare single-arm demonstrations
 for learning and apply the same RGB mask at inference. It previews and exports
-local LeRobot v3 datasets, collects scripted LiteArm and LiteGrip pick-and-place
-episodes in simulation, and supports local ACT and SmolVLA training and evaluation.
+local LeRobot v3 datasets and supports collection, control, and ACT or SmolVLA
+evaluation in simulation and on a single LiteArm with LiteGrip.
 
 ## Quick start
 
@@ -40,6 +40,8 @@ environment for host scripts.
 | Preview or export LeRobot v3 data | `python -m pip install -e '.[lerobot]'`, which pins LeRobot to `0.4.4`. |
 | Collect or evaluate in MuJoCo | `python -m pip install -e '.[sim,lerobot]'`, MuJoCo `3.15.0`, the LiteArm and LiteGrip assets, and EGL for headless rendering. |
 | Collect or evaluate in Isaac Sim | Isaac Sim 6.1 with its bundled Python and an RTX device. Use host Python for target planning, LeRobot export, and the policy server. |
+
+For physical recording and deployment, follow the [real-robot guide](docs/real-robot.md).
 
 The setup guide lists the FFmpeg requirements and how to verify your Python
 environment. [Environment setup](docs/setup.md)
@@ -124,17 +126,20 @@ match the mask configuration and input camera geometry at inference.
 | Module | Location | Responsibility |
 | --- | --- | --- |
 | Simulation | `src/simulation/` | `collection/`, `control/`, and `inference/` for MuJoCo and Isaac Sim. |
+| Real robot | `src/real_robot/` | `collection/`, `control/`, and `inference/` for the physical LiteArm with LiteGrip and two cameras. |
 | Shared support | `src/shared/` | LeRobot I/O, checkpoint loading, and deployment traces. |
 | Masking | `src/masking/` | Shared `FlashTransform`, fixed regions, and calibrated FK projection. |
 | Training | `src/training/` | Policy recipes, metrics, and checkpoints. |
 
 The existing `scripts/` and Isaac commands forward to the workflow modules.
-Keep tracked recipes and templates in `configs/`. Write runs to fresh folders
-under `data/simulation/` or outside the checkout. [Architecture](docs/architecture.md)
+Use the real-robot module commands for hardware. Keep tracked recipes and
+templates in `configs/`. Write runs to fresh directories under `data/simulation/`,
+`data/real_robot/`, or outside the checkout. [Architecture](docs/architecture.md) ·
+[Real-robot commands](docs/real-robot.md)
 
 ## Data and run artifacts
 
-- **Observations and actions.** `observation.images.front` and `observation.images.wrist` hold the camera streams. `observation.state` and `action` each have eight values ordered as seven joints and `gripper.pos`. Arm targets are absolute joint positions in radians. The small-cube simulator expresses gripper opening in radians and the Bus Table simulator records slide travel in metres. Read the units, range, and FPS from the run's `collection.json`. [Data contract](docs/architecture.md#dataset-fields-and-timing)
+- **Observations and actions.** `observation.images.front` and `observation.images.wrist` hold the camera streams. `observation.state` and `action` each have eight values ordered as seven joints and `gripper.pos`. Arm targets are absolute joint positions in radians. The real robot uses a calibrated gripper opening angle. The small-cube simulator expresses gripper opening in radians and the Bus Table simulator records slide travel in metres. Read the units, range, and FPS from the run's `collection.json`. [Data contract](docs/architecture.md#dataset-fields-and-timing)
 - **Collection.** `collection.json` describes the scene and accepted episodes. `attempts.jsonl` records attempts. `dataset_validation.json` reports row alignment, split coverage, and video PTS error.
 - **Training and inference.** `artifacts.json` locates the training configuration, logs, and checkpoint. Use the checkpoint's `train_config.json` to identify its training episodes. The rollout `result.json` records executed steps, stop reason, and simulated placement outcome. Bus Table adds `trace.npz`, replay events, encoder diagnostics, and a run-level `summary.json`.
 

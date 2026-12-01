@@ -1,6 +1,6 @@
 [English](architecture.md) | 简体中文
 
-本文帮助开发者接入 LiteArm Flash ALOHA 的任一环节，或追踪一次完整的仿真运行。
+本文帮助开发者接入 LiteArm Flash ALOHA 的任一环节，或追踪一次完整的仿真或真机运行。
 你可以查到观测、数据集、遮罩、checkpoint 和动作块在模块之间的传递方式。
 
 ## 工作流模块
@@ -18,7 +18,9 @@
 | `simulation.inference` | 接收 checkpoint 及实时或已记录的观测，输出动作块，并在仿真闭环中记录运行结果。 | 使用 `scripts/deploy_bus_table.py` 启动带看板的 Bus Table 部署，使用 `scripts/eval_policy_bus_table.py` 做批量评测。使用 `scripts/eval_act_mujoco.py` 评测 ACT 基线，使用 `scripts/eval_policy_mujoco.py` 评测小红块 LeRobot 工作流，或用 `scripts/eval_policy_isaac.py` 启动 Isaac 和本地 TCP 服务。 |
 
 主机与 Isaac 脚本入口直接导入工作流包。
+真机的三个子目录分别负责只读示教录制、设备反馈与受控下发、本地策略试跑与闭环。
 `shared` 提供 LeRobot 数据读写、checkpoint 加载和日志格式。
+真机按标定开度角记录夹爪，并核验设备和策略配置。 [真机指南](real-robot.zh-CN.md)
 
 ```mermaid
 flowchart LR

@@ -9,6 +9,7 @@ Flash ALOHA workflow, from simulation collection to policy inference.
 | Install and verify Python dependencies | [Setup](setup.md) |
 | Preview or export a masked LeRobot v3 dataset | [Masking](masking.md) |
 | Generate or inspect simulated data | [Simulation](simulation.md) |
+| Record from a demonstration source or qualify a physical deployment | [Real-robot guide](real-robot.md) |
 | Tune BUS TABLE grasp order, basket placement, or motion curves | [BUS TABLE control](bus-table-control.md) |
 | Inspect BUS TABLE episode features and plan orientation coverage | [Bus Table dataset management](bus-table-dataset-management.md) |
 | Inspect or replay deployment latency and action chunks | [Deployment trace viewer](deployment-trace-viewer.md) |

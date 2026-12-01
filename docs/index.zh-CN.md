@@ -8,6 +8,7 @@
 | 安装和验证 Python 依赖 | [环境配置](setup.zh-CN.md) |
 | 预览或导出应用遮罩的 LeRobot v3 数据集 | [遮罩](masking.zh-CN.md) |
 | 生成或检查仿真数据 | [仿真](simulation.zh-CN.md) |
+| 录制实机示教、验收真机控制及部署 | [真机指南](real-robot.zh-CN.md) |
 | 调整 BUS TABLE 抓取顺序、篮内落点或运动曲线 | [BUS TABLE 控制](bus-table-control.zh-CN.md) |
 | 查询 BUS TABLE 回合特征并规划方向覆盖 | [Bus Table 数据集管理](bus-table-dataset-management.zh-CN.md) |
 | 查看或回放部署延迟和动作块 | [部署追踪观看指南](deployment-trace-viewer.zh-CN.md) |

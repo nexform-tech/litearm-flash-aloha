@@ -2,6 +2,8 @@ English | [简体中文](setup.zh-CN.md)
 
 Use this setup to run the CPU masking and LeRobot workflow in an isolated
 environment. The reference host uses Ubuntu 22.04.5 LTS and Python 3.10.
+For physical devices and the demonstration recorder, follow the
+[real-robot setup](real-robot.md#1-prepare-the-environment).
 
 ## 1. Create a project environment
 

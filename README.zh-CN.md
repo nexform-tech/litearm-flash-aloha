@@ -1,8 +1,8 @@
 [English](README.md) | 简体中文
 
 LiteArm Flash ALOHA 帮助机器人开发者将单臂示教数据用于策略学习，并在推理时应用同一套
-RGB 遮罩。项目支持预览和导出本地 LeRobot v3 数据集、在仿真中采集 LiteArm 与 LiteGrip
-脚本抓放回合，以及在本地训练和评测 ACT、SmolVLA 策略。
+RGB 遮罩。项目支持预览和导出本地 LeRobot v3 数据集，并在仿真及单臂 LiteArm 与 LiteGrip
+真机上运行采集、控制和 ACT、SmolVLA 策略评测。
 
 ## 快速开始
 
@@ -37,6 +37,8 @@ PY
 | 预览或导出 LeRobot v3 数据 | `python -m pip install -e '.[lerobot]'`，将 LeRobot 固定为 `0.4.4`。 |
 | 在 MuJoCo 中采集或评测 | `python -m pip install -e '.[sim,lerobot]'`、MuJoCo `3.15.0`、LiteArm 和 LiteGrip 资产，以及用于无界面渲染的 EGL。 |
 | 在 Isaac Sim 中采集或评测 | Isaac Sim 6.1、自带的 Python 和 RTX 设备。目标规划、LeRobot 导出及策略服务使用主机 Python。 |
+
+现场采集和运行策略见[真机指南](docs/real-robot.zh-CN.md)。
 
 FFmpeg 要求和 Python 环境的检查方法见[环境配置](docs/setup.zh-CN.md)。
 
@@ -107,16 +109,18 @@ SmolVLA 动作专家使用 `scripts/train_smolvla_action_expert.py`。保留完�
 | 模块 | 位置 | 职责 |
 | --- | --- | --- |
 | 仿真 | `src/simulation/` | MuJoCo 与 Isaac Sim 的 `collection/`、`control/` 和 `inference/`。 |
+| 真机 | `src/real_robot/` | LiteArm、LiteGrip 与双摄的 `collection/`、`control/` 和 `inference/`。 |
 | 共用支持 | `src/shared/` | LeRobot 数据读写、checkpoint 加载和部署日志。 |
 | 遮罩 | `src/masking/` | 共用的 `FlashTransform`、固定区域遮罩和经标定的 FK 投影。 |
 | 训练 | `src/training/` | 策略配方、训练指标和 checkpoint。 |
 
-主机与 Isaac 入口直接导入仿真工作流。配方和模板放在 `configs/`。每次运行写入
-`data/simulation/` 或仓库外的新目录。 [架构说明](docs/architecture.zh-CN.md)
+旧的 `scripts/` 与 Isaac 命令转发到工作流模块，设备操作使用真机模块命令。纳入版本管理的
+配方和模板放在 `configs/`。每次运行写入 `data/simulation/`、`data/real_robot/` 或仓库外的
+新目录。 [架构说明](docs/architecture.zh-CN.md) · [真机命令](docs/real-robot.zh-CN.md)
 
 ## 数据与运行产物
 
-- **观测与动作。** `observation.images.front` 和 `observation.images.wrist` 保存两路相机数据。`observation.state` 和 `action` 各有八个值，依次为七个关节及 `gripper.pos`。机械臂动作为弧度制绝对关节目标。小红块仿真使用弧度制夹爪开度，Bus Table 仿真使用米制夹爪滑动位移。从运行目录的 `collection.json` 读取单位、量程和 FPS。[数据契约](docs/architecture.zh-CN.md#数据集字段与时序)
+- **观测与动作。** `observation.images.front` 和 `observation.images.wrist` 保存两路相机数据。`observation.state` 和 `action` 各有八个值，依次为七个关节及 `gripper.pos`。机械臂动作为弧度制绝对关节目标。真机使用标定开度角，小红块仿真使用弧度制夹爪开度，Bus Table 仿真使用米制夹爪滑动位移。从运行目录的 `collection.json` 读取单位、量程和 FPS。[数据契约](docs/architecture.zh-CN.md#数据集字段与时序)
 - **采集。** `collection.json` 记录场景和通过验收的回合。`attempts.jsonl` 记录采集尝试。`dataset_validation.json` 报告数据行对齐、分组覆盖和视频 PTS 误差。
 - **训练与推理。** `artifacts.json` 指向训练配置、日志和 checkpoint。checkpoint 的 `train_config.json` 可用于核对训练回合。闭环的 `result.json` 记录实际执行步数、停止原因和仿真落篮结果。Bus Table 还会保存 `trace.npz`、回放事件、编码诊断和运行摘要 `summary.json`。
 

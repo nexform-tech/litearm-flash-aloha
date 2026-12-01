@@ -1,7 +1,7 @@
 English | [简体中文](architecture.zh-CN.md)
 
 This reference helps developers integrate one stage of LiteArm Flash ALOHA or
-trace a complete simulation run. It shows which modules exchange observations,
+trace a complete simulation or physical run. It shows which modules exchange observations,
 datasets, masks, checkpoints, and action chunks.
 
 ## Workflow modules
@@ -19,8 +19,12 @@ the stage you need. [Environment setup](setup.md)
 | `training` | Takes a local LeRobot dataset and a recipe. Writes the resolved configuration, training logs, metrics, and a checkpoint with its processors. | Use `scripts/train_lerobot_policy.py` for the ACT recipe and `scripts/train_smolvla_action_expert.py` for local SmolVLA action-expert training. [ACT workflow](act-workflow.md) [SmolVLA recipe](mask-ablation.md) |
 | `simulation.inference` | Takes a checkpoint and live or recorded observations. Returns an action chunk and records results when running a simulation rollout. | Use `scripts/deploy_bus_table.py` for Bus Table with a live viewer and `scripts/eval_policy_bus_table.py` for batch evaluation. Use `scripts/eval_act_mujoco.py` for the ACT baseline, `scripts/eval_policy_mujoco.py` for the small-cube LeRobot workflow, or `scripts/eval_policy_isaac.py` to launch Isaac and the local TCP server. |
 
-The host and Isaac script entry points import the workflow packages. The
+The host and Isaac script entry points import the workflow packages. The three
+`real_robot` subpackages handle read-only demonstration recording, device
+feedback and bounded control, and local policy dry-run and execution. The
 `shared` package supplies LeRobot I/O, checkpoint loading, and trace formats.
+The physical workflow uses calibrated gripper opening angles and checks the
+device and policy profiles. [Real-robot guide](real-robot.md)
 
 ```mermaid
 flowchart LR
