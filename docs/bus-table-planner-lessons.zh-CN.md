@@ -55,7 +55,7 @@ python scripts/run_bus_table_pilot.py --seed 2515 --out /tmp/bus-table-2515
 
 Transit IK 失败中，杯 72 次、碗 56 次、盘 34 次、勺 30 次。191 次里有 128 次的失败物体是四个物体中离机械臂基座最远的一个，另有 46 次是第二远；按到篮子的距离，88 次最远、72 次第二远。最近抓取顺序把远角物体留到最后，因此它的转场从篮内释放姿态出发。
 
-规划器要求每个路点相对上一解的任一关节变化不超过 0.40 rad（[bus_table.py:98](../src/occlusion_masking/control/bus_table.py#L98)）。该检查失败后，它沿冗余方向尝试 ±0.20 和 ±0.38 rad 的四个种子（[bus_table.py:78](../src/occlusion_masking/control/bus_table.py#L78)）。路线搜索在 48 个 IK 前缀或 12 次物理回放后停止（[bus_table.py:340](../src/occlusion_masking/control/bus_table.py#L340)、[bus_table.py:375](../src/occlusion_masking/control/bus_table.py#L375)）。
+规划器要求每个路点相对上一解的任一关节变化不超过 0.40 rad（[bus_table.py:98](../src/simulation/control/bus_table.py#L98)）。该检查失败后，它沿冗余方向尝试 ±0.20 和 ±0.38 rad 的四个种子（[bus_table.py:78](../src/simulation/control/bus_table.py#L78)）。路线搜索在 48 个 IK 前缀或 12 次物理回放后停止（[bus_table.py:340](../src/simulation/control/bus_table.py#L340)、[bus_table.py:375](../src/simulation/control/bus_table.py#L375)）。
 
 seed 2515 的探针测出了真正起作用的约束。碗位于 `(0.416, -0.176) m`，是离基座最远的物体，半径 0.452 m。失败目标为 `(0.385, -0.114, 0.323) m`，顶朝下，偏航 −129.7°。碗的抓取偏航是 19.8°，因此该目标是转场中途的过渡姿态，相差约 150°。探针记录了 9,283 次 IK 调用，其中 2,860 次被 0.40 rad 门拒绝。从 40 个随机关节构型出发，只有 11 个解出该位姿，最小关节变化为 1.05 rad；偏航扫描的最小值为 0.55 rad。无约束关节扫描可达 0.669 m，说明该位姿可达，但不在规划器的连续性门内。局部种子及其四个扰动无法切换到所需的 IK 分支。
 
@@ -165,8 +165,8 @@ seed 2515 的探针测出了真正起作用的约束。碗位于 `(0.416, -0.176
 
 ## 9. 参考资料
 
-- [试跑控制器](../src/occlusion_masking/control/bus_table.py)
-- [路线几何](../src/occlusion_masking/control/bus_table_route.py)
+- [试跑控制器](../src/simulation/control/bus_table.py)
+- [路线几何](../src/simulation/control/bus_table_route.py)
 - [场景配置](../configs/bus_table_scene.json)
 - [仿真指南](simulation.zh-CN.md)
 - [数据集采集章节](simulation.zh-CN.md)

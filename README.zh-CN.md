@@ -1,8 +1,8 @@
 [English](README.md) | 简体中文
 
 LiteArm Flash ALOHA 帮助机器人开发者将单臂示教数据用于策略学习，并在推理时应用同一套
-RGB 遮罩。项目支持预览和导出本地 LeRobot v3 数据集、在仿真中采集 LiteArm 与 LiteGrip
-脚本抓放回合，以及在本地训练和评测 ACT、SmolVLA 策略。
+RGB 遮罩。项目支持预览和导出本地 LeRobot v3 数据集，并在仿真及单臂 LiteArm 与 LiteGrip
+真机上运行采集、控制和 ACT、SmolVLA 策略评测。
 
 ## 快速开始
 
@@ -14,7 +14,7 @@ source .venv/bin/activate
 python -m pip install -e .
 python - <<'PY'
 import numpy as np
-from occlusion_masking import FlashAlohaMasker
+from masking import FlashAlohaMasker
 
 camera = 'observation.images.front'
 masker = FlashAlohaMasker('overhead_left_edge', 'configs/flash_region_example.yaml')
@@ -38,9 +38,27 @@ PY
 | 在 MuJoCo 中采集或评测 | `python -m pip install -e '.[sim,lerobot]'`、MuJoCo `3.15.0`、LiteArm 和 LiteGrip 资产，以及用于无界面渲染的 EGL。 |
 | 在 Isaac Sim 中采集或评测 | Isaac Sim 6.1、自带的 Python 和 RTX 设备。目标规划、LeRobot 导出及策略服务使用主机 Python。 |
 
+现场采集和运行策略见[真机指南](docs/real-robot.zh-CN.md)。
+
 FFmpeg 要求和 Python 环境的检查方法见[环境配置](docs/setup.zh-CN.md)。
 
 ## 运行工作流
+
+### 部署 Bus Table 并打开看板
+
+在仓库根目录激活 MuJoCo 运行环境。将 `CHECKPOINT` 指向完整的 `pretrained_model/`
+目录，`CATALOG` 指向对应数据集的 `meta/bus_table_episodes.jsonl`。从目录索引中选择回合编号。
+
+```bash
+python scripts/deploy_bus_table.py \
+  --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
+  --device cuda --lookahead-steps 2 --blend-steps 4
+```
+
+打开终端打印的 `Trace viewer` 地址。部署会在 `data/simulation/` 下创建新目录，将正视和腕部画面
+保存进 `rollout.mp4`，同时记录可回放的 `timeline/`。回合结束后按 Ctrl+C 关闭看板。
+需要录完自动退出时用 `--no-view`。训练场景路径、同步对照和产物校验见部署指南。
+[Bus Table 部署与回放](docs/deployment-trace-viewer.zh-CN.md#3-录制-bus-table-回合并实时观看)
 
 ### 检查和预览现有数据集
 
@@ -69,6 +87,11 @@ python scripts/prepare_lerobot.py flash --root "$SOURCE" --video-backend pyav \
 相机数据。使用 `scripts/verify_flash_aloha_data.py isaac-export` 将采集结果转换为原生
 LeRobot v3，再用 `verify` 比对数据、轨迹与视频时间戳。[仿真指南](docs/simulation.zh-CN.md)
 
+采集 Bus Table 时，依次用 `plan_bus_table_layouts.py` 生成候选摆位、
+`collect_bus_table_sim.py` 录制验收通过的回合、`finalize_bus_table_collection.py` 导出
+数据集。部署时可从新数据集的 `meta/bus_table_episodes.jsonl` 选择确切摆位。
+[Bus Table 采集](docs/simulation.zh-CN.md#6-采集-lerobot-v3-bus-table-数据集) · [数据集发布与校验](docs/bus-table-dataset-management.zh-CN.md)
+
 ### 训练和运行 checkpoint
 
 ACT 使用 `scripts/train_lerobot_policy.py` 和 `configs/act_mujoco_train.json`。
@@ -85,21 +108,21 @@ SmolVLA 动作专家使用 `scripts/train_smolvla_action_expert.py`。保留完�
 
 | 模块 | 位置 | 职责 |
 | --- | --- | --- |
-| 仿真 | `src/occlusion_masking/simulation/`、`isaac/pick_place_scene.py` | 为采集和评测提供共用的场景复位、相机渲染和标定。 |
-| 控制 | `src/occlusion_masking/control/` | 脚本抓放、轨迹采样和夹爪门控。 |
-| 数采 | `src/occlusion_masking/collection/`、`isaac/collect_flash_aloha.py` | 录制回合、导出 LeRobot、按空间划分数据并校验。 |
-| 遮罩 | `src/occlusion_masking/masking.py`、`src/occlusion_masking/flash_aloha.py` | 共用的 `FlashTransform`、固定区域遮罩和经标定的 FK 投影。 |
-| 训练 | `src/occlusion_masking/training/` | 策略配方、训练指标和 checkpoint。 |
-| 推理 | `src/occlusion_masking/inference/`、`isaac/eval_policy.py` | 加载 checkpoint、预测动作和运行仿真闭环。 |
+| 仿真 | `src/simulation/` | MuJoCo 与 Isaac Sim 的 `collection/`、`control/` 和 `inference/`。 |
+| 真机 | `src/real_robot/` | LiteArm、LiteGrip 与双摄的 `collection/`、`control/` 和 `inference/`。 |
+| 共用支持 | `src/shared/` | LeRobot 数据读写、checkpoint 加载和部署日志。 |
+| 遮罩 | `src/masking/` | 共用的 `FlashTransform`、固定区域遮罩和经标定的 FK 投影。 |
+| 训练 | `src/training/` | 策略配方、训练指标和 checkpoint。 |
 
-主机端命令放在 `scripts/`，纳入版本管理的配方与标定放在 `configs/`。数据集、日志和
-checkpoint 写到 `data/` 下的新目录或仓库外的新目录。[架构说明](docs/architecture.zh-CN.md)
+旧的 `scripts/` 与 Isaac 命令转发到工作流模块，设备操作使用真机模块命令。纳入版本管理的
+配方和模板放在 `configs/`。每次运行写入 `data/simulation/`、`data/real_robot/` 或仓库外的
+新目录。 [架构说明](docs/architecture.zh-CN.md) · [真机命令](docs/real-robot.zh-CN.md)
 
 ## 数据与运行产物
 
-- **观测与动作。** `observation.images.front` 和 `observation.images.wrist` 保存两路相机数据。`observation.state` 和 `action` 各有八个值，依次为七个关节及 `gripper.pos`。机械臂动作为弧度制绝对位置目标，夹爪动作为弧度制开度，闭合时为零。从运行清单读取单位、开度量程和 FPS。
+- **观测与动作。** `observation.images.front` 和 `observation.images.wrist` 保存两路相机数据。`observation.state` 和 `action` 各有八个值，依次为七个关节及 `gripper.pos`。机械臂动作为弧度制绝对关节目标。真机使用标定开度角，小红块仿真使用弧度制夹爪开度，Bus Table 仿真使用米制夹爪滑动位移。从运行目录的 `collection.json` 读取单位、量程和 FPS。[数据契约](docs/architecture.zh-CN.md#数据集字段与时序)
 - **采集。** `collection.json` 记录场景和通过验收的回合。`attempts.jsonl` 记录采集尝试。`dataset_validation.json` 报告数据行对齐、分组覆盖和视频 PTS 误差。
-- **训练与推理。** `artifacts.json` 指向训练配置、日志和 checkpoint。闭环的 `result.json` 记录查询次数、实际执行步数、停止原因和仿真物理成功标志。
+- **训练与推理。** `artifacts.json` 指向训练配置、日志和 checkpoint。checkpoint 的 `train_config.json` 可用于核对训练回合。闭环的 `result.json` 记录实际执行步数、停止原因和仿真落篮结果。Bus Table 还会保存 `trace.npz`、回放事件、编码诊断和运行摘要 `summary.json`。
 
 ## 验证
 

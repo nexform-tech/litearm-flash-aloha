@@ -27,9 +27,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(SIM_PROJECT / "src"))
 sys.path.insert(0, str(ROOT.parent / "mujoco_sim_system/src"))
 
-from occlusion_masking.flash_aloha import FlashAlohaMasker  # noqa: E402
-from occlusion_masking.simulation import mujoco as mujoco_scene  # noqa: E402
-from occlusion_masking.simulation.visibility import OPERATOR_GROUP  # noqa: E402
+from masking.flash_aloha import FlashAlohaMasker  # noqa: E402
+from simulation import mujoco as mujoco_scene  # noqa: E402
+from simulation.visibility import OPERATOR_GROUP  # noqa: E402
 
 FRONT = "observation.images.front"
 WRIST = "observation.images.wrist"

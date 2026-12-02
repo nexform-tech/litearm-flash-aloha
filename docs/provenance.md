@@ -5,7 +5,7 @@ dependencies needed to reproduce the simulated runs.
 
 ## Masking method
 
-`src/occlusion_masking/flash_aloha.py` and `configs/flash_aloha_litearm/` adapt
+`src/masking/flash_aloha.py` and `configs/flash_aloha_litearm/` adapt
 the Flash ALOHA strategy format and projection conventions to a single
 LiteArm. The upstream snapshot is `aec35bb7d29bf16fe360fd5abe71f976356b5a24`.
 The upstream MIT notice applies to upstream material. [Project and paper](https://johnyao93.github.io/flash-aloha/) · [Upstream source](https://github.com/JohnYao93/flash-aloha/tree/aec35bb7d29bf16fe360fd5abe71f976356b5a24) · [MIT notice](../licenses/flash-aloha-MIT.txt)

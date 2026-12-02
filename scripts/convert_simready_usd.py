@@ -237,7 +237,6 @@ def export_asset(name: str, spec: dict, source_root: Path, out_root: Path, *, co
 
 
 def main() -> None:
-    require_conversion_dependencies()
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -248,6 +247,7 @@ def main() -> None:
     parser.add_argument("--assets", nargs="+", help="asset names; default: every configured asset")
     parser.add_argument("--force", action="store_true", help="overwrite an existing conversion.json")
     args = parser.parse_args()
+    require_conversion_dependencies()
     args.config = args.config.resolve()
     args.source_root = args.source_root.resolve()
     args.out = args.out.resolve()

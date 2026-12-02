@@ -2,8 +2,8 @@ English | [简体中文](README.zh-CN.md)
 
 LiteArm Flash ALOHA helps robotics developers prepare single-arm demonstrations
 for learning and apply the same RGB mask at inference. It previews and exports
-local LeRobot v3 datasets, collects scripted LiteArm and LiteGrip pick-and-place
-episodes in simulation, and supports local ACT and SmolVLA training and evaluation.
+local LeRobot v3 datasets and supports collection, control, and ACT or SmolVLA
+evaluation in simulation and on a single LiteArm with LiteGrip.
 
 ## Quick start
 
@@ -16,7 +16,7 @@ source .venv/bin/activate
 python -m pip install -e .
 python - <<'PY'
 import numpy as np
-from occlusion_masking import FlashAlohaMasker
+from masking import FlashAlohaMasker
 
 camera = 'observation.images.front'
 masker = FlashAlohaMasker('overhead_left_edge', 'configs/flash_region_example.yaml')
@@ -41,10 +41,32 @@ environment for host scripts.
 | Collect or evaluate in MuJoCo | `python -m pip install -e '.[sim,lerobot]'`, MuJoCo `3.15.0`, the LiteArm and LiteGrip assets, and EGL for headless rendering. |
 | Collect or evaluate in Isaac Sim | Isaac Sim 6.1 with its bundled Python and an RTX device. Use host Python for target planning, LeRobot export, and the policy server. |
 
+For physical recording and deployment, follow the [real-robot guide](docs/real-robot.md).
+
 The setup guide lists the FFmpeg requirements and how to verify your Python
 environment. [Environment setup](docs/setup.md)
 
 ## Run a workflow
+
+### Deploy Bus Table and open the viewer
+
+From the repository root, activate the MuJoCo environment. Set
+`CHECKPOINT` to the full `pretrained_model/` directory and `CATALOG` to the
+matching dataset's `meta/bus_table_episodes.jsonl`. Choose an episode ID in
+that catalog.
+
+```bash
+python scripts/deploy_bus_table.py \
+  --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
+  --device cuda --lookahead-steps 2 --blend-steps 4
+```
+
+Open the `Trace viewer` address printed in the terminal. The deployment creates
+a fresh directory under `data/simulation/`, saves the front and wrist views in
+`rollout.mp4`, and records a replayable `timeline/`. After the rollout, use
+Ctrl+C to close the viewer. Use `--no-view` for a run that exits after recording.
+For training-scene input paths, synchronous comparison, and artifact checks,
+follow the deployment guide. [Bus Table deployment and replay](docs/deployment-trace-viewer.md#3-record-a-bus-table-episode-and-watch-it-live)
 
 ### Inspect and preview an existing dataset
 
@@ -78,6 +100,12 @@ Use `scripts/verify_flash_aloha_data.py isaac-export` to convert an Isaac captur
 to native LeRobot v3. Run `verify` to check the dataset against the traces and
 video timestamps. [Simulation guide](docs/simulation.md)
 
+For Bus Table, use `plan_bus_table_layouts.py` to prepare candidate layouts,
+`collect_bus_table_sim.py` to record accepted episodes, and
+`finalize_bus_table_collection.py` to export the dataset. Use the generated
+`meta/bus_table_episodes.jsonl` to select an exact scene for deployment.
+[Bus Table collection](docs/simulation.md#6-collect-a-lerobot-v3-bus-table-dataset) · [Dataset release and checks](docs/bus-table-dataset-management.md)
+
 ### Train and run a checkpoint
 
 Use `scripts/train_lerobot_policy.py` with `configs/act_mujoco_train.json` for
@@ -97,22 +125,23 @@ match the mask configuration and input camera geometry at inference.
 
 | Module | Location | Responsibility |
 | --- | --- | --- |
-| Simulation | `src/occlusion_masking/simulation/`, `isaac/pick_place_scene.py` | Scene reset, camera rendering, and calibration shared by collection and evaluation. |
-| Control | `src/occlusion_masking/control/` | Scripted pick-and-place, trajectory sampling, and gripper gates. |
-| Collection | `src/occlusion_masking/collection/`, `isaac/collect_flash_aloha.py` | Episode recording, LeRobot export, spatial split, and dataset verification. |
-| Masking | `src/occlusion_masking/masking.py`, `src/occlusion_masking/flash_aloha.py` | Shared `FlashTransform`, fixed regions, and calibrated FK projection. |
-| Training | `src/occlusion_masking/training/` | Policy recipes, metrics, and checkpoints. |
-| Inference | `src/occlusion_masking/inference/`, `isaac/eval_policy.py` | Checkpoint loading, action prediction, and simulated rollouts. |
+| Simulation | `src/simulation/` | `collection/`, `control/`, and `inference/` for MuJoCo and Isaac Sim. |
+| Real robot | `src/real_robot/` | `collection/`, `control/`, and `inference/` for the physical LiteArm with LiteGrip and two cameras. |
+| Shared support | `src/shared/` | LeRobot I/O, checkpoint loading, and deployment traces. |
+| Masking | `src/masking/` | Shared `FlashTransform`, fixed regions, and calibrated FK projection. |
+| Training | `src/training/` | Policy recipes, metrics, and checkpoints. |
 
-Host commands live in `scripts/`. Tracked recipes and calibration live in
-`configs/`. Write generated datasets, logs, and checkpoints to fresh directories
-under `data/` or outside the checkout. [Architecture](docs/architecture.md)
+The existing `scripts/` and Isaac commands forward to the workflow modules.
+Use the real-robot module commands for hardware. Keep tracked recipes and
+templates in `configs/`. Write runs to fresh directories under `data/simulation/`,
+`data/real_robot/`, or outside the checkout. [Architecture](docs/architecture.md) ·
+[Real-robot commands](docs/real-robot.md)
 
 ## Data and run artifacts
 
-- **Observations and actions.** `observation.images.front` and `observation.images.wrist` hold the camera streams. `observation.state` and `action` each have eight values ordered as seven joints and `gripper.pos`. The arm action is an absolute position target in radians. The gripper action uses opening radians with zero at closed. Read units, opening span, and FPS from the run manifest.
+- **Observations and actions.** `observation.images.front` and `observation.images.wrist` hold the camera streams. `observation.state` and `action` each have eight values ordered as seven joints and `gripper.pos`. Arm targets are absolute joint positions in radians. The real robot uses a calibrated gripper opening angle. The small-cube simulator expresses gripper opening in radians and the Bus Table simulator records slide travel in metres. Read the units, range, and FPS from the run's `collection.json`. [Data contract](docs/architecture.md#dataset-fields-and-timing)
 - **Collection.** `collection.json` describes the scene and accepted episodes. `attempts.jsonl` records attempts. `dataset_validation.json` reports row alignment, split coverage, and video PTS error.
-- **Training and inference.** `artifacts.json` locates the training configuration, logs, and checkpoint. The rollout `result.json` records queries, executed steps, stop reason, and physical success in simulation.
+- **Training and inference.** `artifacts.json` locates the training configuration, logs, and checkpoint. Use the checkpoint's `train_config.json` to identify its training episodes. The rollout `result.json` records executed steps, stop reason, and simulated placement outcome. Bus Table adds `trace.npz`, replay events, encoder diagnostics, and a run-level `summary.json`.
 
 ## Validation
 

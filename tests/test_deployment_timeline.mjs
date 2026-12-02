@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {Timeline, isUsedStep, projectEpisode} from "../src/occlusion_masking/inference/trace_web/timeline.mjs";
+import {Timeline, isUsedStep, projectEpisode} from "../src/shared/trace_web/timeline.mjs";
 
 function fixture() {
   const timeline = new Timeline();

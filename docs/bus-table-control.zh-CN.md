@@ -22,7 +22,7 @@
 正在退出的内指擦到口沿。两点曲线可用于搬运，前提是工具和夹持物在运动中有足够净空，
 且连续的末端位姿能得到连续的 IK 解。当前控制器把抬升和下放融入曲线，让手指在抓放端
 附近竖直接近或退出，同时让机械臂在搬运过程中连续转向。
-[曲线实现](../src/occlusion_masking/control/bus_table_route.py#L50)
+[曲线实现](../src/simulation/control/bus_table_route.py#L50)
 
 ## 2. 在第一次抓取前规划整轮
 
@@ -48,9 +48,9 @@
 MuJoCo 副本中完整预演。路线通过后，控制器按该顺序和路点执行录制。每段载物曲线
 从抓取 TCP 通往释放 TCP。松开后，下一条空载曲线从该释放位姿开始，把退出动作接到
 下一件的接近动作。最后一件释放后，控制器竖直退出，再检查篮底支撑和停稳状态。
-[位姿转换](../src/occlusion_masking/control/bus_table_route.py#L72) ·
-[试跑规划与执行](../src/occlusion_masking/control/bus_table.py#L319) ·
-[采集入口](../src/occlusion_masking/collection/bus_table.py#L426)
+[位姿转换](../src/simulation/control/bus_table_route.py#L72) ·
+[试跑规划与执行](../src/simulation/control/bus_table.py#L319) ·
+[采集入口](../src/simulation/collection/bus_table.py#L426)
 
 ## 3. 向外调整布局并共享取件区
 
@@ -64,7 +64,7 @@ Y 为 −0.280 至 −0.055 m。各物品的偏航角也在各自的配置范围
 留 22 mm，桌边至少留 18 mm。单件在一组布局内最多抽取 32 次，整组的配置上限是
 256 次。所有物品正放在取件侧。几何检查的 1,024 组布局全部满足间距要求，其中 354
 组有多件物品的中心落在同一象限，每种物品都覆盖了四个象限。采集还需要整轮运动通过
-验证。[布局采样](../src/occlusion_masking/simulation/bus_table.py#L69) ·
+验证。[布局采样](../src/simulation/bus_table.py#L69) ·
 [回归测试](../tests/test_bus_table.py)
 
 ## 4. 一起选择下一件与篮内落点
@@ -85,8 +85,8 @@ Y 为 −0.280 至 −0.055 m。各物品的偏航角也在各自的配置范围
 搜索额度为 48 个新求解的 IK 前缀和 12 次整轮物理预演。搜索耗尽时记录一次拒绝。
 最短路程的结论适用于这套最近抓取规则下的离散候选和标称 TCP 曲线。IK 采用的参数
 可能与排序参数不同，比较实际运行路程时用 `trace.json` 计算。
-[候选生成与排序](../src/occlusion_masking/control/bus_table_route.py#L83) ·
-[搜索与预演](../src/occlusion_masking/control/bus_table.py#L319)
+[候选生成与排序](../src/simulation/control/bus_table_route.py#L83) ·
+[搜索与预演](../src/simulation/control/bus_table.py#L319)
 
 ## 5. 用连续曲线转向并重定时
 
@@ -121,9 +121,9 @@ z = (1 - u) * zs + u * ze + 4 * rise_m * u * (1 - u)
 1 ms 更新一次控制命令。机械臂用 MuJoCo 偏置力补偿和 PD 跟踪，微分项包含命令
 速度。机械臂执行器命令在模型单位下限幅到 `[-60, 60]`。速度和加速度限值针对关节
 参考轨迹，跟踪与接触表现由物理预演检查。
-[曲线与采样](../src/occlusion_masking/control/bus_table_route.py#L45) ·
-[IK 与跟踪](../src/occlusion_masking/control/bus_table.py) ·
-[关节轨迹重定时](../src/occlusion_masking/control/trajectory.py#L60)
+[曲线与采样](../src/simulation/control/bus_table_route.py#L45) ·
+[IK 与跟踪](../src/simulation/control/bus_table.py) ·
+[关节轨迹重定时](../src/simulation/control/trajectory.py#L60)
 
 ## 6. 检查抓取、释放与停稳
 
@@ -136,7 +136,7 @@ z = (1 - u) * zs + u * ze + 4 * rise_m * u * (1 - u)
 
 夹取口沿时，控制器在闭合末段和运输阶段增加有上限的夹持力。抓取、释放和停稳检查保留
 必要的短暂停留。文中的力和时序是当前 MuJoCo 模型下的结果。实机摩擦、跟踪和接触阈值
-需要在设备上实测。[接触和停稳检查](../src/occlusion_masking/control/bus_table.py)
+需要在设备上实测。[接触和停稳检查](../src/simulation/control/bus_table.py)
 
 ## 7. 复跑并检查三个试跑录像
 

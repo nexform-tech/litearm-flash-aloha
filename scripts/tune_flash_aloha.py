@@ -17,13 +17,16 @@ import copy
 import csv
 import itertools
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 import yaml
 
-from occlusion_masking.flash_aloha import FlashAlohaMasker, load_masking_config
-from occlusion_masking.flash_aloha_eval import load_frame, score_mask
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from masking.flash_aloha import FlashAlohaMasker, load_masking_config
+from masking.flash_aloha_eval import load_frame, score_mask
 
 
 def calibration_frames(render: Path, cases: list[str], camera: str):

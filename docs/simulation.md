@@ -178,7 +178,23 @@ checkouts use different paths, pass `--robot-xml` and the trusted local IK
 module through `--kinematics`.
 
 Build a fresh asset cache with `scripts/convert_simready_usd.py` and the
-pinned `assets` entries. The D00637 vessel and bowl retain 29 and 66
+pinned `assets` entries. From the checkout root, use a separate environment
+with `usd-core`, `trimesh`, and `scipy`. Set `SIMREADY_SOURCE` to the
+directory containing your local copies of the asset roots in the scene config.
+
+```bash
+python3.10 -m venv "$HOME/.venvs/litearm-usd"
+source "$HOME/.venvs/litearm-usd/bin/activate"
+python -m pip install usd-core trimesh scipy
+python scripts/convert_simready_usd.py --config configs/bus_table_scene.json \
+  --source-root "$SIMREADY_SOURCE" --out "$BUS_RUN/converted_assets"
+deactivate
+```
+
+Check `conversion.json` for source and tool versions and each asset's
+`manifest.json` for the exported meshes. Activate the MuJoCo environment
+again and pass `--asset-root "$BUS_RUN/converted_assets"` to the preview
+command to verify the new assets. The D00637 vessel and bowl retain 29 and 66
 source collision parts respectively. The mug keeps its visual mesh
 and uses a simulated shell made of a bottom, 24 wall sectors and a
 separate handle. Its nominal inner opening is 48 mm across. The preview
@@ -204,11 +220,11 @@ the layout up to the configured 256 attempts.
 
 For each episode, call `sample_layout(config, assets["sizes_m"], seed)` and
 `reset_scene(model, data, config, layout)` from
-`occlusion_masking.simulation.bus_table`. Reuse the compiled model from
+`simulation.bus_table`. Reuse the compiled model from
 `build_scene_xml`. Hold the reset arm and gripper targets while the physics
 settles, then read object poses and targets. Store the seed and accepted poses
 with each episode, and use separate seed lists for train, validation, and
-closed-loop evaluation. [Scene implementation](../src/occlusion_masking/simulation/bus_table.py)
+closed-loop evaluation. [Scene implementation](../src/simulation/bus_table.py)
 
 The control guide covers grasp sites, route scoring, motion curves, and the
 three pilot recordings. [BUS TABLE control](bus-table-control.md)

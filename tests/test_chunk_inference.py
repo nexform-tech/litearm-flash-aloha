@@ -4,9 +4,9 @@ from threading import Event
 import numpy as np
 import pytest
 
-from occlusion_masking.control.action_chunks import ActionChunkScheduler, ChunkUse
-from occlusion_masking.inference.chunk_inference import ChunkInference
-from occlusion_masking.inference.deployment_trace import EVENTS, TraceRecorder
+from shared.action_chunks import ActionChunkScheduler, ChunkUse
+from simulation.inference.chunk_inference import ChunkInference
+from shared.deployment_trace import EVENTS, TraceRecorder
 
 
 def advance(inference, step, observations=None):

@@ -12,10 +12,9 @@ import cv2
 import numpy as np
 import pytest
 
-from occlusion_masking import flash_aloha
-from occlusion_masking.lerobot_workflow import (
-    AUDIT_PATH, LEROBOT_VERSION, LITEARM_JOINTS, FlashTransform, open_dataset,
-)
+from masking import FlashTransform, flash_aloha
+from masking.transform import LITEARM_JOINTS
+from shared.lerobot import AUDIT_PATH, LEROBOT_VERSION, open_dataset
 from test_flash_aloha import make_config
 
 ROOT = Path(__file__).resolve().parents[1]

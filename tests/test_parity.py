@@ -1,7 +1,7 @@
 import numpy as np
 
-from occlusion_masking.experiments import build_masker
-from occlusion_masking.synth import SynthConfig, sample_episode
+from training.experiments import build_masker
+from simulation.synth import SynthConfig, sample_episode
 
 
 def test_train_and_deploy_mask_are_identical():

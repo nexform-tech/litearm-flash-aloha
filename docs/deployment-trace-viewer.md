@@ -1,7 +1,7 @@
 English | [简体中文](deployment-trace-viewer.zh-CN.md)
 
-Use this guide to watch a running deployment recording, replay a completed
-Bus Table episode, and check how predicted steps become executed commands.
+Use this guide to deploy a Bus Table checkpoint, record video and a live
+timeline, and check how predicted steps become executed commands.
 
 # View a deployment trace
 
@@ -66,53 +66,110 @@ or incomplete files. Inspect `status.json` if either occurs.
 
 ## 3. Record a Bus Table episode and watch it live
 
-The following commands use the local Bus Table dataset and SmolVLA checkpoint
-from the simulation workflow. Activate the Python 3.10 environment with the
-`sim` and `lerobot` extras and prepare the scene assets. Adjust the two input
-paths to point at your local copies. For relocated assets or training
-manifests, see `--asset-root`, `--robot-xml` and `--training-collection`.
+Run from the checkout root in the Python 3.10 environment with the `sim` and
+`lerobot` extras and FFmpeg with `libx264`. Supply the full
+`pretrained_model/` directory and a scene catalog. The example uses the
+archived SmolVLA checkpoint and held-out episode 467. Set the two paths and
+episode range for your local archive. Use `--asset-root` and `--robot-xml` for
+relocated scene assets. If the dataset path recorded in `train_config.json`
+has moved, set `--training-collection` to that dataset's `collection.json`.
 [Environment setup](setup.md) · [Simulation assets](simulation.md)
 
 ```bash
 CHECKPOINT="../litearm-flash-aloha/data/runs/bus_table_smolvla_20261127.5IBSp3/train/checkpoints/040000/pretrained_model"
 CATALOG="data/bus_table_mujoco_balanced_20261129.F6UDulIG/cumulative_lerobot_v3/meta/bus_table_episodes.jsonl"
-TRACE_RUN="$(mktemp -d "$PWD/data/bus-table-trace.XXXXXXXX")"
-MUJOCO_GL=egl python scripts/eval_policy_bus_table.py \
+MUJOCO_GL=egl python scripts/deploy_bus_table.py \
   --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
-  --device cuda --inference-mode sync --max-steps 1200 --n-action-steps 16 \
-  --lookahead-steps 2 --blend-steps 4 --trace --out "$TRACE_RUN/trace_on"
+  --device cuda --max-steps 1200 --n-action-steps 16 \
+  --lookahead-steps 2 --blend-steps 4
 ```
 
-As soon as the episode's timeline directory contains its run manifest and
-event file, start the viewer in another terminal using that directory.
-When the run finishes, the same view can replay the saved events.
+By default, the command selects the first episode of the `test` split,
+runs asynchronous inference, and starts the viewer before the first prediction.
+Open the printed `Trace viewer` URL during the rollout. When the run finishes,
+the same viewer can replay the saved events. Press Ctrl+C after the replay
+prompt to stop the viewer. During a
+rollout, Ctrl+C interrupts execution and closes the trace. Treat the captured
+files in that case as a partial run.
+
+| Option | Operation |
+| --- | --- |
+| `--episodes 467:468` | Selects ID 467 from the supplied catalog. The end of the range is exclusive. Episode IDs come from that catalog. |
+| `--start-positions PATH` | Reads an archived `initial_positions.csv` in place of a catalog. For the reference training archive, `--episodes 0:1` selects the episode with scene seed 219. |
+| `--out PATH` | Creates a fresh directory at the given path. When omitted, deployment creates a unique `data/simulation/bus_table_deploy_*` directory. |
+| `--view-port PORT` | Sets a specific local port. The default chooses a free port and prints the actual address. |
+| `--no-view` | Records video and events, writes the summary, and exits after the rollout. Use it with `--limit` to run a batch from the selected split. |
+| `--inference-mode sync` | Runs the synchronous baseline with the same recording and viewer options. |
+
+When running on a remote Linux host, forward a local port to the loopback
+port printed on that host. For example, set `DEPLOY_HOST` to the SSH target
+and `VIEW_PORT` to the remote viewer port. Then open
+`http://127.0.0.1:8766` on your workstation.
 
 ```bash
-python scripts/view_deployment_trace.py \
-  --run "$TRACE_RUN/trace_on/episode_0467/timeline"
+ssh -N -L "8766:127.0.0.1:$VIEW_PORT" "$DEPLOY_HOST"
 ```
 
-Carry the value of `TRACE_RUN` into the second terminal. The episode result
-contains placement outcomes and wall-clock control-loop period statistics.
-To measure recording overhead, repeat the rollout with the same inputs and
-timing settings, omit `--trace`, and set `--out "$TRACE_RUN/trace_off"`.
-Compare `control_loop_period_ms` in the two `result.json` files. The target
-period is derived from the configured control rate. Reported periods are
-sampled execution-loop intervals on the host.
+### Check the saved files
+
+Use the path printed after `Run directory`. The command prints
+`Video saved` after the MP4 is finalized and `Run summary` after writing the
+run summary.
+
+| File | Read it for |
+| --- | --- |
+| `summary.json` | Episode selection, completion status, and total placement outcomes. |
+| `episode_0467/rollout.mp4` | Front view on the left and wrist view on the right. The default frames are `1280 × 480` at 30 FPS, one frame per recorded control step. |
+| `episode_0467/result.json` | Checkpoint and scene digests, control timing, inference latency, and per-object results. |
+| `episode_0467/trace.npz` | State, selected prediction, applied command, and simulated feedback arrays. |
+| `episode_0467/timeline/` | The `run.json` manifest, `events.jsonl` events, and `status.json` recording status for replay. |
+| `episode_0467/encoder.log` | FFmpeg diagnostics when video encoding fails. |
+
+For episode 467, set `RUN_DIR` to the printed directory and run the checks
+below from a second terminal. Compare the decoded frame count with `steps`
+in `result.json` and check `complete` and `events_dropped` in
+`timeline/status.json`. Use section 1 to replay that directory later.
+
+```bash
+EPISODE_DIR="$RUN_DIR/episode_0467"
+ffprobe -v error -count_frames -select_streams v:0 \
+  -show_entries stream=width,height,avg_frame_rate,nb_read_frames \
+  -of json "$EPISODE_DIR/rollout.mp4"
+python -m json.tool "$EPISODE_DIR/timeline/status.json"
+```
+
+### Diagnose startup and replay
+
+| Symptom | Check |
+| --- | --- |
+| A missing scene file or checkpoint | Check `--asset-root`, `--robot-xml`, and that `--checkpoint` points to the full `pretrained_model/` directory. |
+| A task, unit, or camera mismatch | Check the checkpoint's training `collection.json` and the scene's camera sizes. Use `--training-collection` when the archived path has moved. |
+| The chosen viewer port is occupied | Use a different `--view-port` or let deployment select a free port. |
+| A recording is missing or incomplete | Read the terminal's stop reason, `encoder.log`, and `timeline/status.json`. Check that FFmpeg exposes `libx264`. |
+| A finished rollout needs to be opened again | Use the standalone viewer from section 1 with the episode's `timeline/` directory. |
 
 ## 4. Compare asynchronous action execution
 
-From the repository root, use the same checkpoint, catalog, and output root
-as in section 3. The command uses the archived episode's scheduling settings
-for comparison.
+From the repository root, use the checkpoint and catalog from section 3.
+The batch evaluator runs to completion. Add `--view` when you want to inspect
+a single episode live. The following comparison uses the same scene and step settings in
+both modes, with a fresh output directory for each run.
 
 ```bash
-MUJOCO_GL=egl python scripts/eval_policy_bus_table.py \
-  --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
-  --device cuda --inference-mode async --max-steps 1200 --n-action-steps 16 \
-  --lookahead-steps 2 --blend-steps 4 --trace --out "$TRACE_RUN/async"
+mkdir -p data
+TRACE_RUN="$(mktemp -d "$PWD/data/bus-table-trace.XXXXXXXX")"
+for MODE in sync async; do
+  MUJOCO_GL=egl python scripts/eval_policy_bus_table.py \
+    --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
+    --device cuda --inference-mode "$MODE" --max-steps 1200 --n-action-steps 16 \
+    --lookahead-steps 2 --blend-steps 4 --trace --out "$TRACE_RUN/$MODE"
+done
 python scripts/view_deployment_trace.py --run "$TRACE_RUN/async/episode_0467/timeline"
 ```
+
+To measure trace-writing overhead, repeat either command with the same
+inputs and scheduling options, omit `--trace`, and use a fresh `--out`.
+Compare `control_loop_period_ms` and `command_period_ms` in the two results.
 
 After the first chunk is ready, async mode uses the wall-clock period from
 `--fps`. A single background request prepares the next chunk while the

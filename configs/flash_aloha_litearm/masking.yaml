@@ -1,5 +1,5 @@
 # Flash ALOHA / ALOHA Lightning masking config, adapted to the single-arm
-# LiteArm + LiteGrip rig.  Read by occlusion_masking.flash_aloha; nothing about
+# LiteArm + LiteGrip rig.  Read by masking.flash_aloha; nothing about
 # a mask is hard-coded.  See ../../FLASH_ALOHA_REPRO_REPORT.md for the
 # calibration and the deviations from the upstream ARX setup.
 #

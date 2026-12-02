@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from occlusion_masking.training.smolvla import (
+from training.smolvla import (
     main, train,
 )
 

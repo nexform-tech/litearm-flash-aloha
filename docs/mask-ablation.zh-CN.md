@@ -32,7 +32,7 @@
 
 ## 3. 算法遮罩
 
-遮罩来自 `src/occlusion_masking/` 的 Flash ALOHA `FlashTransform`。它由观测自身的七个关节值计算，把被遮像素置黑，并在导出训练帧和部署时使用完全相同的变换。策略 `operator_mask` 组合两种操作：
+遮罩来自 `src/masking/` 的 Flash ALOHA `FlashTransform`。它由观测自身的七个关节值计算，把被遮像素置黑，并在导出训练帧和部署时使用完全相同的变换。策略 `operator_mask` 组合两种操作：
 
 - 以腕部连杆为锚点、使用 `configs/flash_aloha_litearm/` 中调好的矩形做前向运动学投影，覆盖前视相机中的操作者前臂；
 - 腕部相机顶部 42% 的固定带，覆盖操作者手指出现的区域。

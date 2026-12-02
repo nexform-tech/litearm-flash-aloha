@@ -23,6 +23,17 @@ Issue #17 的轻量验证使用 Python 3.10.22、LeRobot 0.4.4 和 MuJoCo 3.15.0
 | SmolVLA 推理 | 使用归档中的一条 MuJoCo 观测在 CPU 推理一次，得到数值有限的 `50 × 8` 动作块。 |
 | Isaac Sim | 从归档的训练和留出回合各抽样一个，回读双摄及其对齐的状态和动作。静态检查了改动后的 SDK 入口。此次改动的 Isaac 新采集与闭环仍待验证。 |
 
+## 验证仿真与真机工作流拆分
+
+MuJoCo 迁移前后分别使用同一 seed、资产和起点各采集一个训练回合和一个留出回合。记录的
+状态与动作目标一致，两路相机各解码 297 帧，视频 PTS 误差均为零。Bus Table SmolVLA
+执行到四步上限并保存双摄录像及追踪。旧版在 CPU 重跑时也出现了预测动作的波动。
+
+Isaac SDK 录制并导出一个 148 帧的回合，并通过主机策略启动器单独完成两步 ACT 闭环。
+真机工作流冒烟使用替身示教源和相机。一个回合经 LeRobot 导出后，两路各解码六帧，PTS
+误差为零。本地 ACT 离线试跑返回 `2 × 8` 动作块，设备接受目标数为零。真机预检拒绝了
+使用米制夹爪标签的 Bus Table 仿真 checkpoint。现场验收分阶段进行。 [真机指南](real-robot.zh-CN.md)
+
 ## 复跑 MuJoCo 和 ACT 冒烟
 
 在仓库根目录的同一个 Bash 会话中依次运行以下各节。激活安装了 `lerobot` 和 `sim`
@@ -86,6 +97,16 @@ jq '{steps, queries, stop_reason, success}' "$RUN/act_rollout/result.json"
 预期执行两步、查询两次，`stop_reason` 为 `maximum_steps`。冒烟在两步时停止，记录的
 `success` 为 `false`。验证抓放完成时使用完整闭环配置。Isaac 新采和 SmolVLA 评测可按
 对应指南运行。[仿真流程](simulation.zh-CN.md) [SmolVLA 评测](mask-ablation.zh-CN.md)
+
+## 验证 Bus Table 录制与回放
+
+运行 Bus Table 部署示例并设置 `--max-steps 120`。参考冒烟使用种子 219 的训练回合 0，
+执行了完整的 120 步预算。部署时打开打印的回环 URL。看到回放提示后，检查
+`timeline/status.json` 是否标记录制完成，用 `ffprobe` 确认解码帧数是否与 `result.json`
+中的执行步数一致，最后按 Ctrl+C 关闭 HTTP 服务。
+[部署命令与产物检查](deployment-trace-viewer.zh-CN.md#3-录制-bus-table-回合并实时观看)
+
+此检查覆盖启动、录制和回放。评估 checkpoint 的任务成功率时，使用完整回合及其落篮结果。
 
 ## 早期仓库拆分验证
 

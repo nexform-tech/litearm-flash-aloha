@@ -1,13 +1,15 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from urllib.error import URLError
+from urllib.request import urlopen
 
 import numpy as np
 import pytest
 
-from occlusion_masking.control.action_chunks import ActionChunkScheduler, ChunkDiscard, ChunkUse
-from occlusion_masking.inference.deployment_trace import EVENTS, MANIFEST, TraceRecorder
-from occlusion_masking.inference.trace_viewer import TraceSource
+from shared.action_chunks import ActionChunkScheduler, ChunkDiscard, ChunkUse
+from shared.deployment_trace import EVENTS, MANIFEST, TraceRecorder
+from shared.trace_viewer import TraceSource, serve_trace
 
 
 def test_chunk_switch_keeps_exact_three_of_eight_steps():
@@ -114,3 +116,22 @@ def test_incremental_reader_waits_for_complete_line_and_reports_corruption(tmp_p
     assert source.read(page["offset"])["events"] == []
     with pytest.raises(ValueError, match="start of a line"):
         source.read(3)
+
+
+def test_viewer_serves_live_and_completed_events_and_closes_its_port(tmp_path):
+    directory = tmp_path / "timeline"
+    with TraceRecorder(directory, {"backend": "test"}) as recorder:
+        with serve_trace(directory) as url:
+            with urlopen(url + "/api/run", timeout=2) as response:
+                assert json.load(response)["backend"] == "test"
+            with urlopen(url + "/api/events", timeout=2) as response:
+                assert json.load(response)["status"] is None
+
+            recorder.record("episode_started", episode_id="one")
+            recorder.close()
+            with urlopen(url + "/api/events", timeout=2) as response:
+                page = json.load(response)
+            assert page["status"]["complete"]
+            assert [event["type"] for event in page["events"]] == ["episode_started"]
+        with pytest.raises(URLError):
+            urlopen(url + "/api/run", timeout=2)

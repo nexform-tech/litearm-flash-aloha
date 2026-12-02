@@ -8,8 +8,8 @@ import pytest
 pytest.importorskip("cv2")
 pytest.importorskip("mujoco")
 
-import occlusion_masking.control.bus_table as control_bus_table
-from occlusion_masking.collection.bus_table import (
+import simulation.control.bus_table as control_bus_table
+from simulation.collection.bus_table import (
     contiguous_splits,
     layout_feature,
     load_sizes,

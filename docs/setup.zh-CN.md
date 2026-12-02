@@ -2,6 +2,7 @@
 
 按本指南可在独立环境中运行 CPU 遮罩与 LeRobot 流程。参考主机使用 Ubuntu 22.04.5 LTS
 和 Python 3.10。
+实机设备和示教录制的依赖见[真机环境配置](real-robot.zh-CN.md#1-准备环境)。
 
 ## 1. 创建项目环境
 
@@ -52,6 +53,24 @@ MuJoCo 闭环视频编码需要支持 `libx264` 的 FFmpeg。Isaac 启动器在�
 启动策略服务，并使用 Isaac 的 Python 评测场景。准备一个空闲的环回端口。启动器默认
 使用 `127.0.0.1:8775`，可通过 `--port` 更换。[策略执行](architecture.zh-CN.md#策略执行)
 
+### 检查 Bus Table 部署依赖
+
+在已激活的环境中安装 MuJoCo 和 LeRobot 扩展，并从仓库根目录运行下面的检查。
+Python 命令打印软件包版本和 CUDA 可用状态。FFmpeg 帮助应显示 `libx264` 编码器。
+用 `ffprobe` 核验录制的视频帧数。
+
+```bash
+python -m pip install -e '.[sim,lerobot]'
+python -c 'from importlib.metadata import version; import torch; print(version("mujoco"), version("lerobot"), torch.cuda.is_available())'
+ffmpeg -hide_banner -h encoder=libx264
+ffprobe -version
+python scripts/deploy_bus_table.py --help
+```
+
+使用 CUDA 时，在此环境中选择对应的 PyTorch 构建，确认 Python 命令输出 `True`。
+离线回放前准备好场景资产和 checkpoint 所需的模型缓存。
+[部署输入与命令](deployment-trace-viewer.zh-CN.md#3-录制-bus-table-回合并实时观看)
+
 ## 3. 运行回归测试
 
 在仓库根目录使用已激活的环境。
@@ -60,7 +79,9 @@ MuJoCo 闭环视频编码需要支持 `libx264` 的 FFmpeg。Isaac 启动器在�
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
   python -m pytest -q -p no:cacheprovider
 python scripts/prepare_lerobot.py --help
+node --test tests/test_deployment_timeline.mjs
 ```
 
-安装 `lerobot` 扩展后，测试会写入并回读一个临时的原生 Dataset v3.0。将数据和生成物
-放在 `data/` 或仓库外的运行目录中。 [测试覆盖](validation.zh-CN.md)
+安装 `lerobot` 扩展后，Python 测试会写入并回读一个临时的原生 Dataset v3.0。
+Node.js 命令检查看板的时间轴投影。将数据和生成物放在 `data/` 或仓库外的运行目录中。
+[测试覆盖](validation.zh-CN.md)

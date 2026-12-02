@@ -1,14 +1,14 @@
 import numpy as np
 
-from occlusion_masking.control.trajectory import sample_joint_path
-from occlusion_masking.simulation_hand import hand_faces, hand_surface
-from occlusion_masking.simulation_trajectory import (
+from simulation.control.trajectory import (
     MAX_ACCEL_RAD_S2,
     MAX_SPEED_RAD_S,
     PHASES,
     grasp_contact_checks,
+    sample_joint_path,
     sample_trajectory,
 )
+from simulation.hand import hand_faces, hand_surface
 
 
 def test_retiming_blends_motion_within_bounds_and_keeps_contact_dwells():

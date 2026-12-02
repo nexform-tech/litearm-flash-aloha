@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from occlusion_masking.inference.act_mujoco import (
+from simulation.inference.act_mujoco import (
     RolloutConfig, load_scene, main, placement,
 )
 

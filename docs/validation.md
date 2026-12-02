@@ -25,6 +25,23 @@ MuJoCo data, training, and inference entry points.
 | SmolVLA inference | One CPU query on an archived MuJoCo observation produced a finite `50 × 8` action chunk. |
 | Isaac Sim | Sampled both cameras and aligned state and action from an archived train episode and an archived test episode. The revised SDK entry points received static checks. A new Isaac capture and closed-loop rollout remain unverified for this change. |
 
+## Verify the simulation and physical workflow split
+
+The MuJoCo migration check used one training and one holdout episode with the
+same seed, assets, and starting positions before and after the move. The
+recorded states and targets matched, and both cameras decoded 297 frames with
+zero video PTS error. The four-step Bus Table SmolVLA run reached its step
+budget and saved the dual-camera rollout and trace. CPU actions varied across
+repeated runs of the original implementation as well.
+
+The Isaac SDK recorded and exported one 148-frame episode and ran a separate
+two-step ACT rollout through the host policy launcher. The physical-workflow
+smoke test used a substitute demonstration source and cameras. The one-episode
+LeRobot export decoded six frames per camera with zero PTS error. Local ACT
+dry-run returned a `2 × 8` action chunk and accepted zero device targets.
+The real-robot preflight rejected a metre-based Bus Table simulation checkpoint.
+For site acceptance, use the staged commands. [Real-robot guide](real-robot.md)
+
 ## Repeat the MuJoCo and ACT smoke checks
 
 Run these sections in the same Bash session from the repository root. Activate
@@ -93,6 +110,19 @@ The recorded `success` is `false` because this check stops at two steps. Use
 the full rollout settings to test pick-and-place completion. For a new Isaac
 capture or the SmolVLA evaluation recipes, use the dedicated guides.
 [Simulation](simulation.md) [SmolVLA evaluation](mask-ablation.md)
+
+## Verify Bus Table recording and playback
+
+Run the Bus Table deployment example with `--max-steps 120`. In the
+reference smoke, training episode 0 with seed 219 ran for the full 120-step
+budget. Open the printed loopback URL during the rollout. After the replay
+prompt, confirm that `timeline/status.json` reports a complete recording
+and that `ffprobe` decodes the same number of frames as the executed steps
+in `result.json`. Press Ctrl+C to close the HTTP service.
+[Deployment command and file checks](deployment-trace-viewer.md#3-record-a-bus-table-episode-and-watch-it-live)
+
+This check covers startup, recording, and replay. Use a complete episode
+and its placement result when evaluating a checkpoint's task success.
 
 ## Earlier repository extraction checks
 

@@ -1,0 +1,20 @@
+{
+  "task": "Clear the plate, bowl, mug, and spoon from the table into the basket.",
+  "arm_port": null,
+  "cameras": {
+    "front": null,
+    "wrist": null
+  },
+  "gripper": {
+    "channel": null,
+    "can_id": null,
+    "feedback_id": null,
+    "calibration_file": null
+  },
+  "timing": {
+    "state_max_age_s": 0.10,
+    "camera_max_age_s": 0.10,
+    "max_skew_s": 0.07
+  },
+  "motion": null
+}

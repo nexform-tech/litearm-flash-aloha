@@ -1,11 +1,11 @@
 import numpy as np
 import pytest
 
-from occlusion_masking.geometry import (
+from masking.geometry import (
     Camera, PlanarArm, make_transform, rotation_z, sphere_visibility_fraction,
     transform_inverse, transform_points,
 )
-from occlusion_masking.synth import SynthConfig
+from simulation.synth import SynthConfig
 
 
 def test_identity_transform():
@@ -55,8 +55,8 @@ def test_arm_out_of_reach():
 
 
 def test_sphere_visibility_decreases_as_camera_moves_forward():
-    from occlusion_masking.synth import SynthConfig
-    from occlusion_masking.geometry import Camera, make_transform
+    from simulation.synth import SynthConfig
+    from masking.geometry import Camera, make_transform
 
     x_cam = np.array([1.0, 0.0, 0.0])
     y_cam = np.array([0.0, 0.0, -1.0])

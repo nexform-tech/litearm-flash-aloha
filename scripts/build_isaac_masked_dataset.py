@@ -18,7 +18,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from occlusion_masking.collection.verify import export_isaac  # noqa: E402
+from simulation.collection.verify import export_isaac  # noqa: E402
 
 TRACE_KEYS = ("state", "action", "phase", "object_pose", "tool_pose", "jaw_contact")
 

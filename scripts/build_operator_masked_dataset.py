@@ -31,10 +31,10 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(SIM_PROJECT / "src"))
 sys.path.insert(0, str(ROOT.parent / "mujoco_sim_system/src"))
 
-from occlusion_masking.simulation.mujoco import (  # noqa: E402
+from simulation.mujoco import (  # noqa: E402
     CollectionContract, Replay, build_scene,
 )
-from occlusion_masking.simulation.visibility import OPERATOR_GROUP  # noqa: E402
+from simulation.visibility import OPERATOR_GROUP  # noqa: E402
 
 TASK = "Pick up the small red cube and place it on the green plate."
 
@@ -114,7 +114,7 @@ def build(args: argparse.Namespace) -> None:
     front_key, wrist_key = "observation.images.front", "observation.images.wrist"
     transform = None
     if args.mask_config is not None:
-        from occlusion_masking.masking import FlashTransform
+        from masking.transform import FlashTransform
 
         transform = FlashTransform(
             args.mask_config.resolve(), args.mask_strategy,

@@ -29,8 +29,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 
-from occlusion_masking.flash_aloha import FlashAlohaMasker
-from occlusion_masking.flash_aloha_eval import (
+from masking.flash_aloha import FlashAlohaMasker
+from masking.flash_aloha_eval import (
     HUMAN_CODES, load_frame, part_available, required_parts, score_mask,
 )
 

@@ -75,12 +75,12 @@ leaves the far object until last, so its transit starts from the release pose
 inside the basket.
 
 The planner requires each waypoint to change no arm joint by more than 0.40 rad
-from the previous solution ([bus_table.py:98](../src/occlusion_masking/control/bus_table.py#L98)).
+from the previous solution ([bus_table.py:98](../src/simulation/control/bus_table.py#L98)).
 When that check fails, it tries four seeds along the redundant direction at
-±0.20 and ±0.38 rad ([bus_table.py:78](../src/occlusion_masking/control/bus_table.py#L78)).
+±0.20 and ±0.38 rad ([bus_table.py:78](../src/simulation/control/bus_table.py#L78)).
 The route search stops after 48 IK prefixes or 12 physics replays
-([bus_table.py:340](../src/occlusion_masking/control/bus_table.py#L340),
-[bus_table.py:375](../src/occlusion_masking/control/bus_table.py#L375)).
+([bus_table.py:340](../src/simulation/control/bus_table.py#L340),
+[bus_table.py:375](../src/simulation/control/bus_table.py#L375)).
 
 A probe on seed 2515 measured the binding constraint. The bowl is at
 `(0.416, -0.176) m`, the farthest object at 0.452 m from the base. The failing
@@ -259,8 +259,8 @@ run. Encoding and rendering dominate the difference.
 
 ## 9. References
 
-- [Pilot controller](../src/occlusion_masking/control/bus_table.py)
-- [Route geometry](../src/occlusion_masking/control/bus_table_route.py)
+- [Pilot controller](../src/simulation/control/bus_table.py)
+- [Route geometry](../src/simulation/control/bus_table_route.py)
 - [Scene configuration](../configs/bus_table_scene.json)
 - [Simulation guide](simulation.md)
 - [Dataset collection section](simulation.md#6-collect-a-lerobot-v3-bus-table-dataset)
