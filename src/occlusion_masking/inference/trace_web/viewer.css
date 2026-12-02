@@ -15,6 +15,9 @@
   --prediction: #7857ba;
   --command: #04785e;
   --measurement: #af4b23;
+  --foreground-inference: #546b79;
+  --background-inference: #7253bd;
+  --ready-chunk: #c6963d;
 }
 
 * { box-sizing: border-box; }
@@ -60,6 +63,9 @@ main {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 11px;
+}
+.continuity-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
 }
 .metrics div, .panel {
   border: 1px solid var(--border);
@@ -109,7 +115,7 @@ button:disabled { opacity: .45; cursor: default; }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #follow[aria-pressed="true"] { color: var(--accent); border-color: #80b4a5; background: #ebf6f0; }
 canvas { display: block; width: 100%; height: 186px; }
-#timing { cursor: crosshair; }
+#timing { cursor: crosshair; height: 208px; }
 #signals { height: 200px; }
 .scrub { display: flex; align-items: center; gap: 12px; padding: 1px 3px; }
 .scrub input { flex: 1; accent-color: var(--accent); }
@@ -136,6 +142,11 @@ canvas { display: block; width: 100%; height: 186px; }
 .prediction { background: var(--prediction); }
 .command { background: var(--command); }
 .measurement { background: var(--measurement); }
+.foreground-inference { background: var(--foreground-inference); }
+.background-inference { background: var(--background-inference); }
+.ready-chunk { background: var(--ready-chunk); }
+.control-fault { background: #b04432; }
+.timing-legend { margin: 2px 0 7px; }
 .chunk-list { display: grid; gap: 6px; margin-top: 12px; overflow-x: auto; }
 .chunk-row { display: grid; grid-template-columns: 144px minmax(520px, 1fr); align-items: center; gap: 8px; }
 .chunk-label {
@@ -189,6 +200,7 @@ canvas { display: block; width: 100%; height: 186px; }
 }
 @media (max-width: 580px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .continuity-metrics strong { font-size: 19px; }
   .masthead { align-items: flex-start; }
   .indicator { margin-top: 5px; font-size: 11px; }
   .panel { padding: 11px; }

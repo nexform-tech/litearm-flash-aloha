@@ -86,6 +86,21 @@ function refresh() {
   $("inference-metric").textContent = elapsedText(local ?? remote);
   $("end-to-end-metric").textContent = elapsedText(state.view.endToEndP95Ms);
   $("commands-metric").textContent = String(state.view.confirmedCommands) + " / " + state.view.commands.length;
+  const asynchronous = state.manifest.inference_mode === "async";
+  const background = asynchronous || state.view.requests.some(request => request.background);
+  const complete = state.view.requests.filter(request => request.durationMs !== null && (!background || request.background));
+  const overlapping = complete.filter(request => request.commandsDuring > 0).length;
+  $("background-legend").hidden = !background;
+  $("overlap-label").textContent = background ? "Background requests with commands" : "Requests with commands";
+  $("overlap-metric").textContent = complete.length ? overlapping + " / " + complete.length : "—";
+  const {commandGapP95Ms, commandGapMaxMs, missedTicks, bufferUnderruns, controlFaults} = state.view;
+  $("command-gap-metric").textContent = commandGapP95Ms === null ? "—"
+    : commandGapP95Ms.toFixed(2) + " / " + elapsedText(commandGapMaxMs);
+  $("missed-ticks-card").hidden = !asynchronous && missedTicks === 0;
+  $("underrun-card").hidden = !asynchronous && bufferUnderruns === 0;
+  $("missed-ticks-metric").textContent = String(missedTicks);
+  $("underrun-metric").textContent = String(bufferUnderruns);
+  $("control-fault-legend").hidden = controlFaults.length === 0;
   if (state.follow || state.cursor === null) {
     const initial = state.follow ? episode.last / 1e6 : state.view.chunks.length
       ? chunkTime(state.view.chunks[0]) : episode.first / 1e6;
@@ -192,13 +207,32 @@ function drawActiveChunks(frame, toX, y) {
   });
 }
 
+function drawReadyChunks(frame, toX, y) {
+  const {ctx, left, right} = frame;
+  for (const chunk of state.view.chunks) {
+    const receipt = toX(ms(chunk.received));
+    const end = toX(chunk.readyUntilNs / 1e6);
+    if (end < left || receipt > right) continue;
+    const start = Math.max(left, receipt);
+    const width = Math.max(1, Math.min(end, right) - start);
+    ctx.fillStyle = "#f7ebd2";
+    ctx.fillRect(start, y - 7, width, 14);
+    ctx.fillStyle = "#c6963d";
+    if (receipt >= left) ctx.fillRect(receipt, y - 7, 2, 14);
+    if (width >= 47) {
+      ctx.fillStyle = "#79591f";
+      ctx.fillText(chunk.id, start + 6, y + 4, width - 12);
+    }
+  }
+}
+
 function drawTimeline() {
   const frame = drawSetup("timing");
   const {ctx, left, right} = frame;
   const [start, end] = domain();
   const bottom = frame.height - 20;
   const toX = timeAxis(frame, start, end, 4, bottom);
-  const lanes = ["Observations", "Inference", "Active chunks", "Commands", "Feedback"];
+  const lanes = ["Observations", "Inference", "Ready chunks", "Active chunks", "Commands", "Feedback"];
   const laneY = index => 20 + index * ((bottom - 28) / (lanes.length - 1));
   lanes.forEach((label, index) => {
     const y = laneY(index);
@@ -221,13 +255,19 @@ function drawTimeline() {
     const lo = Math.max(left, toX(first));
     const hi = Math.min(right, toX(last));
     if (hi < lo) continue;
-    ctx.fillStyle = request.finish?.data.status === "error" ? "#b3693b" : "#8061be";
-    ctx.fillRect(lo, laneY(1) - 6, Math.max(2, hi - lo), 12);
+    ctx.fillStyle = request.finish?.data.status === "error" ? "#b3693b" : request.background ? "#7253bd" : "#546b79";
+    ctx.fillRect(lo, laneY(1) - 8, Math.max(2, hi - lo), 16);
+    if (request.commandsDuring !== null && hi - lo >= 39) {
+      ctx.fillStyle = "#fff";
+      ctx.fillText(request.commandsDuring + " cmd", lo + 4, laneY(1) + 4, hi - lo - 8);
+    }
   }
-  drawActiveChunks(frame, toX, laneY(2));
-  marks(state.view.commands.map(command => command.dispatched), 3, "#6ab2d8", 2);
-  marks(state.view.commands.filter(command => command.consumed).map(command => command.consumed), 3, "#16806a", 2);
-  marks(state.view.feedback, 4, "#af572f", 2);
+  drawReadyChunks(frame, toX, laneY(2));
+  drawActiveChunks(frame, toX, laneY(3));
+  marks(state.view.commands.map(command => command.dispatched), 4, "#6ab2d8", 2);
+  marks(state.view.commands.filter(command => command.consumed).map(command => command.consumed), 4, "#16806a", 2);
+  marks(state.view.controlFaults, 4, "#b04432", 5);
+  marks(state.view.feedback, 5, "#af572f", 2);
   drawCursor(ctx, toX(state.cursor), 4, bottom, left, right);
 }
 
@@ -364,14 +404,35 @@ function showDetails() {
   const fields = node("dl");
   const row = (name, value) => fields.append(node("dt", name), node("dd", value));
   const request = state.view.requests.find(record => record.id === chunk.received.data.request_id);
+  const activation = chunk.activated?.data;
   row("Chunk", chunk.id);
   row("Request", request?.id ?? "Unknown");
+  if (request?.background === true) row("Scheduling", "Background prefetch");
+  if (request?.background === false) row("Scheduling", "Foreground inference");
   if (request?.start) row("Request started", timeLabel(ms(request.start)));
   row("Chunk ready", timeLabel(ms(chunk.received)));
   row(request?.mode === "remote" ? "Client round trip" : "Inference duration", elapsedText(request?.durationMs));
   if (request?.mode === "remote") row("Server inference", elapsedText(request.serverMs));
+  if (request?.commandsDuring != null) row("Commands during inference", String(request.commandsDuring));
+  if (request?.background) {
+    row("Observation to ready", elapsedText(chunk.captureToReadyMs));
+    row("Ready to active", elapsedText(chunk.readyToActiveMs));
+  }
   row("Action wait", elapsedText(chunk.waitMs));
   row("Observation to execution", elapsedText(chunk.endToEndMs));
+  if (chunk.handoffGapMs !== null) row("Handoff command gap", elapsedText(chunk.handoffGapMs));
+  if (Number.isInteger(chunk.observationStep) && Number.isInteger(activation?.control_step)) {
+    row("Observation → activation", chunk.observationStep + " → " + activation.control_step);
+  }
+  if (Number.isInteger(activation?.first_prediction_index)) {
+    row("First prediction index", String(activation.first_prediction_index));
+  }
+  if (Number.isInteger(activation?.window_steps)) {
+    row("Execution window", activation.window_steps + " of " + chunk.steps.length + " steps");
+  }
+  if (state.manifest.inference_mode === "async" && Number.isInteger(activation?.tail_limit_steps)) {
+    row("Tail limit", activation.tail_limit_steps + " steps");
+  }
   if (step) {
     const channel = state.manifest.channels?.[channelIndex()];
     row("Step state", STATUS[step.status]);
@@ -390,6 +451,11 @@ function showDetails() {
       + " · " + (command.consumed ? "Consumed" : "Dispatch recorded")));
     const list = node("ul");
     if (Number.isInteger(data.control_step)) list.append(node("li", "Control step " + data.control_step));
+    if (command.consumed && !use.blended && Number.isInteger(activation?.first_prediction_index)
+        && Number.isInteger(activation?.window_steps)
+        && step.index >= activation.first_prediction_index + activation.window_steps) {
+      list.append(node("li", "Executed from the active chunk's valid tail"));
+    }
     const simTime = command.consumed?.data.sim_time_s;
     if (Number.isFinite(simTime)) list.append(node("li", "Simulation time " + simTime.toFixed(3) + " s"));
     for (const source of data.sources ?? []) {
@@ -525,6 +591,9 @@ try {
   state.manifest = await getJSON("/api/run");
   const manifest = state.manifest;
   const context = [manifest.scenario_name ?? manifest.backend ?? "Trace", manifest.policy, manifest.evidence_kind];
+  if (manifest.inference_mode === "async") context.push("Asynchronous prefetch");
+  if (manifest.inference_mode === "sync") context.push("Synchronous inference");
+  if (Number.isFinite(manifest.control_hz)) context.push("Target " + manifest.control_hz + " Hz");
   if (manifest.scenario?.seed != null) context.push("Seed " + manifest.scenario.seed);
   $("run-context").textContent = context.filter(Boolean).join(" · ");
   const options = (manifest.channels ?? []).map((channel, index) => {

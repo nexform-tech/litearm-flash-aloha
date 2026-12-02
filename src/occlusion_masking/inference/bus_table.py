@@ -28,6 +28,7 @@ from ..control.action_chunks import ActionChunkScheduler
 from ..control.bus_table import ARM_KD, ARM_KP, ITEMS
 from ..simulation.bus_table import SpawnPose, build_scene_xml, reset_scene
 from ..simulation.visibility import capture_option
+from .chunk_inference import ChunkInference
 from .deployment_trace import TraceRecorder, write_json
 from .mujoco import load_policy
 
@@ -183,8 +184,6 @@ def predict_chunk(policy_bundle, observations: dict) -> np.ndarray:
         result = post(policy.predict_action_chunk(pre(batch))).detach().float().cpu().numpy()
     if result.ndim != 3 or result.shape[0] != 1 or not result.shape[1] or result.shape[2] != len(CHANNEL_NAMES):
         raise ValueError(f"expected one full action chunk with shape [1, steps, 8], got {result.shape}")
-    if not np.isfinite(result).all():
-        raise ValueError("policy returned a non-finite action chunk")
     return result[0]
 
 
@@ -237,6 +236,7 @@ def trace_metadata(args, cfg, scenario: dict, timestep: float, substeps: int) ->
         "physics_timestep_s": timestep, "physics_substeps_per_action": substeps,
         "execute_steps": args.n_action_steps, "lookahead_steps": args.lookahead_steps,
         "blend_steps": args.blend_steps,
+        "inference_mode": args.inference_mode, "prefetch_lead_steps": args.prefetch_lead_steps,
         "channels": [
             {"name": name, "action_unit": action_unit, "state_unit": state_unit}
             for name, action_unit, state_unit in zip(CHANNEL_NAMES, ACTION_UNITS, STATE_UNITS, strict=True)
@@ -280,7 +280,11 @@ def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
     option = capture_option(operator=False)
     window = max(2, math.ceil(0.12 * fps))
     history, states, predictions, executed, feedback, object_xyz = [], [], [], [], [], []
-    queries, latency_ms, loop_starts_ns, simulation_times = [], [], [], []
+    loop_starts_ns, command_consumptions_ns, simulation_times = [], [], []
+    asynchronous = args.inference_mode == "async"
+    period_ns = round(1e9 / fps)
+    next_tick_ns = None
+    missed_ticks = 0
     stop_reason = "error"
     previous = np.r_[config["robot"]["home_q_rad"], float(config["robot"]["gripper_opening_m"])]
     schedule = ActionChunkScheduler(args.n_action_steps, args.lookahead_steps, args.blend_steps)
@@ -295,70 +299,62 @@ def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
         log = stack.enter_context((output / "encoder.log").open("x"))
         encoder = stack.enter_context(subprocess.Popen(command, stdin=subprocess.PIPE, stderr=log))
         renderer = stack.enter_context(mujoco.Renderer(model, args.height, args.width))
+        inference = ChunkInference(
+            lambda observations: predict_chunk(policy_bundle, observations), schedule,
+            fps=fps, asynchronous=asynchronous, prefetch_lead_steps=args.prefetch_lead_steps,
+            episode_id=episode_id, trace=trace,
+        )
         if trace is not None:
             trace.record("episode_started", episode_id=episode_id, sim_time_s=float(data.time))
         try:
             for step in range(args.max_steps):
                 loop_starts_ns.append(time.monotonic_ns())
-                capture_ns = trace.now_ns() if trace is not None else None
+                capture_ns = event_clock()
                 state = data.qpos[:8].astype(np.float32)
                 images = {}
                 for camera in ("front", "wrist"):
                     renderer.update_scene(data, camera=camera, scene_option=option)
                     images[camera] = renderer.render()
-                if schedule.needs_chunk:
-                    order = len(queries)
-                    request_id, chunk_id = f"request-{order}", f"chunk-{order}"
-                    observation_id = f"observation-{step}"
-                    if trace is not None:
-                        trace.record("observation", t_ns=capture_ns, episode_id=episode_id,
-                                     observation_id=observation_id, control_step=step, sim_time_s=float(data.time))
-                    observations = {STATE: state, FRONT: images["front"], WRIST: images["wrist"]}
-                    started = event_clock()
-                    if trace is not None:
-                        trace.record("inference_started", t_ns=started, episode_id=episode_id,
-                                     observation_id=observation_id, request_id=request_id, mode="local")
-                    try:
-                        chunk = predict_chunk(policy_bundle, observations)
-                    except Exception:
-                        if trace is not None:
-                            trace.record("inference_finished", episode_id=episode_id,
-                                         request_id=request_id, status="error")
-                        raise
-                    ready_ns = event_clock()
-                    latency_ms.append((ready_ns - started) / 1e6)
-                    queries.append(step)
-                    if trace is not None:
-                        trace.record("inference_finished", t_ns=ready_ns, episode_id=episode_id,
-                                     request_id=request_id, status="ok")
-                        trace.record("chunk_received", t_ns=ready_ns, episode_id=episode_id,
-                                     request_id=request_id, chunk_id=chunk_id, actions=chunk.tolist())
-                    accepted, discards = schedule.replace(chunk_id, chunk, generation=schedule.generation,
-                                                           request_order=order)
-                    if trace is not None:
-                        trace.record_discards(episode_id, discards)
-                        if accepted:
-                            trace.record("chunk_activated", episode_id=episode_id, chunk_id=chunk_id,
-                                         control_step=step, sim_time_s=float(data.time))
-                    if not accepted:
-                        raise ValueError("the returned action chunk does not reach the configured lookahead")
+                if next_tick_ns is not None:
+                    delay_ns = next_tick_ns - time.monotonic_ns()
+                    if delay_ns > 0:
+                        time.sleep(delay_ns / 1e9)
 
-                selected = schedule.take()
+                observations = {STATE: state, FRONT: images["front"], WRIST: images["wrist"]}
+                selected = inference.advance(step, capture_ns, float(data.time), observations)
+                if selected is None:
+                    stop_reason = "action_buffer_exhausted"
+                    break
                 target = selected.target
                 applied = np.r_[np.clip(target[:7], arm_low, arm_high), np.clip(target[7], *jaw_range)]
-                encoder.stdin.write(np.concatenate((images["front"], images["wrist"]), axis=1).tobytes())
-                on_consumed = None
+                if next_tick_ns is None:
+                    encoder.stdin.write(np.concatenate((images["front"], images["wrist"]), axis=1).tobytes())
+                command_id = f"command-{step}"
                 if trace is not None:
-                    command_id = f"command-{step}"
                     trace.record("command_dispatched", episode_id=episode_id, command_id=command_id,
                                  control_step=step, sim_time_s=float(data.time), prediction=target.tolist(),
                                  values=applied.tolist(), sources=[asdict(source) for source in selected.sources])
 
-                    def on_consumed():
+                def on_consumed():
+                    command_consumptions_ns.append(time.monotonic_ns())
+                    if trace is not None:
                         trace.record("command_consumed", episode_id=episode_id, command_id=command_id,
                                      sim_time_s=float(data.time))
 
                 apply_command(model, data, previous, applied, substeps, fps, on_consumed)
+                if next_tick_ns is not None:
+                    consumed_ns = command_consumptions_ns[-1]
+                    skipped = max(0, (consumed_ns - next_tick_ns) // period_ns)
+                    if skipped:
+                        missed_ticks += skipped
+                        next_tick_ns = consumed_ns
+                        if trace is not None:
+                            trace.record("control_ticks_missed", episode_id=episode_id,
+                                         control_step=step, skipped=int(skipped))
+                    next_tick_ns += period_ns
+                    encoder.stdin.write(np.concatenate((images["front"], images["wrist"]), axis=1).tobytes())
+                elif asynchronous:
+                    next_tick_ns = command_consumptions_ns[-1] + period_ns
                 measured = data.qpos[:8].astype(np.float32)
                 if trace is not None:
                     trace.record("feedback", episode_id=episode_id, command_id=command_id,
@@ -383,11 +379,14 @@ def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
             else:
                 stop_reason = "maximum_steps"
         finally:
-            if trace is not None:
-                trace.record_discards(episode_id, schedule.reset("episode_end"))
-                trace.record("episode_ended", episode_id=episode_id, reason=stop_reason,
-                             control_step=len(executed), sim_time_s=float(data.time))
-            encoder.stdin.close()
+            ended_ns = event_clock()
+            try:
+                inference.close()
+                if trace is not None:
+                    trace.record("episode_ended", t_ns=ended_ns, episode_id=episode_id, reason=stop_reason,
+                                 control_step=len(executed), sim_time_s=float(data.time))
+            finally:
+                encoder.stdin.close()
         if encoder.wait() != 0:
             raise RuntimeError(f"FFmpeg failed. See {output / 'encoder.log'}")
 
@@ -396,7 +395,12 @@ def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
         output / "trace.npz", state=np.asarray(states), predicted_action=predicted, action=executed_array,
         feedback=np.asarray(feedback), simulation_time_s=np.asarray(simulation_times),
         object_xyz_m=np.asarray(object_xyz), loop_starts_ns=np.asarray(loop_starts_ns),
-        query_steps=np.asarray(queries), query_latency_ms=np.asarray(latency_ms),
+        command_consumptions_ns=np.asarray(command_consumptions_ns),
+        query_steps=np.asarray(inference.query_steps), query_latency_ms=np.asarray(inference.inference_ms),
+        capture_to_ready_ms=np.asarray(inference.capture_to_ready_ms),
+        returned_chunk_lengths=np.asarray(inference.chunk_lengths),
+        prefetch_steps=np.asarray(inference.prefetch_steps),
+        execution_windows=np.asarray(inference.execution_windows),
     )
     placed = {name: bool(final_report[name]["inside"] and final_report[name]["upright"]
                         and final_report[name]["supported"]) for name in ITEMS}
@@ -410,11 +414,20 @@ def run_episode(args, episode: dict, policy_bundle, config: dict) -> dict:
         "physics_substeps_per_action": substeps, "control_period_s": substeps * model.opt.timestep,
         "chunk_size": cfg.chunk_size, "execute_steps": args.n_action_steps,
         "lookahead_steps": args.lookahead_steps, "blend_steps": args.blend_steps,
-        "steps": len(states), "queries": len(queries), "control_loop_period_ms": period_summary(loop_starts_ns, fps),
+        "steps": len(states), "queries": len(inference.query_steps),
+        "inference_mode": args.inference_mode, "prefetch_lead_steps": args.prefetch_lead_steps,
+        "effective_prefetch_steps": sorted(set(inference.prefetch_steps)),
+        "effective_execution_windows": sorted(set(inference.execution_windows)),
+        "returned_chunk_lengths": sorted(set(inference.chunk_lengths)),
+        "tail_steps": inference.tail_steps, "buffer_underruns": inference.buffer_underruns,
+        "rejected_results": inference.rejected_results, "missed_control_ticks": int(missed_ticks) if asynchronous else None,
+        "control_loop_period_ms": period_summary(loop_starts_ns, fps),
+        "command_period_ms": period_summary(command_consumptions_ns, fps),
         "timeline": "timeline" if args.trace else None,
         "simulated_seconds": float(data.time - sim_start), "wall_seconds": time.perf_counter() - wall_start,
-        "query_latency_median_ms": float(np.median(latency_ms)) if latency_ms else None,
-        "query_latency_p95_ms": float(np.percentile(latency_ms, 95)) if latency_ms else None,
+        "query_latency_median_ms": float(np.median(inference.inference_ms)) if inference.inference_ms else None,
+        "query_latency_p95_ms": float(np.percentile(inference.inference_ms, 95)) if inference.inference_ms else None,
+        "capture_to_ready_p95_ms": float(np.percentile(inference.capture_to_ready_ms, 95)),
         "action_clipped_frames_per_axis": (np.abs(executed_array - predicted) > 1e-6).sum(axis=0).tolist(),
         "stop_reason": stop_reason, "success": stop_reason == "basket_settled", "objects_placed": placed,
         "placed_count": int(sum(placed.values())), "final_objects": final_report,
@@ -462,6 +475,10 @@ def main() -> None:
     source.add_argument("--start-positions", type=Path, help="archived initial_positions.csv")
     parser.add_argument("--training-collection", type=Path, help="override the checkpoint training collection manifest")
     parser.add_argument("--trace", action="store_true", help="record a deployment timeline alongside the rollout")
+    parser.add_argument("--inference-mode", choices=("sync", "async"), default="sync",
+                        help="use synchronous inference or prefetch chunks at the configured wall-clock rate")
+    parser.add_argument("--prefetch-lead-steps", type=int,
+                        help="override the async prefetch lead estimated from measured end-to-end latency")
     parser.add_argument("--lookahead-steps", type=int, default=0)
     parser.add_argument("--blend-steps", type=int, default=0)
     parser.add_argument("--episodes", default="test",
@@ -482,6 +499,8 @@ def main() -> None:
         parser.error("--limit must be positive")
     if min(args.max_steps, args.fps, args.n_action_steps, args.width, args.height) < 1:
         parser.error("step count, action window, frame rate and image dimensions must be positive")
+    if args.prefetch_lead_steps is not None and (args.inference_mode != "async" or args.prefetch_lead_steps < 1):
+        parser.error("--prefetch-lead-steps requires async inference and a positive step count")
     try:
         ActionChunkScheduler(args.n_action_steps, args.lookahead_steps, args.blend_steps)
         args.checkpoint = args.checkpoint.resolve(strict=True)
@@ -526,7 +545,7 @@ def main() -> None:
     summary = summarize(reports, args, started)
     write_json(args.out / "summary.json", summary)
     print(json.dumps(summary, indent=2), flush=True)
-    if any(report["stop_reason"] == "error" for report in reports):
+    if any(report["stop_reason"] in ("error", "action_buffer_exhausted") for report in reports):
         raise SystemExit(1)
 
 

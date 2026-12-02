@@ -31,6 +31,9 @@ that port is in use. The viewer binds to the local machine.
 - In **Active chunks**, the colored bands start at recorded chunk activations.
   Each band uses the same color as its action chunk row. The edge marks the
   switch to the next chunk.
+- In **Inference**, purple bars show background requests. The number on each
+  bar counts commands consumed during the request. **Ready chunks** shows the
+  interval between receipt and activation or discard.
 - In **Action chunks**, green steps are direct executions, purple steps
   contributed through blending, and striped orange steps were discarded.
   A dark line marks each transition between a step used in a consumed command
@@ -76,7 +79,7 @@ CATALOG="data/bus_table_mujoco_balanced_20261129.F6UDulIG/cumulative_lerobot_v3/
 TRACE_RUN="$(mktemp -d "$PWD/data/bus-table-trace.XXXXXXXX")"
 MUJOCO_GL=egl python scripts/eval_policy_bus_table.py \
   --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
-  --device cuda --max-steps 1200 --n-action-steps 16 \
+  --device cuda --inference-mode sync --max-steps 1200 --n-action-steps 16 \
   --lookahead-steps 2 --blend-steps 4 --trace --out "$TRACE_RUN/trace_on"
 ```
 
@@ -96,5 +99,45 @@ timing settings, omit `--trace`, and set `--out "$TRACE_RUN/trace_off"`.
 Compare `control_loop_period_ms` in the two `result.json` files. The target
 period is derived from the configured control rate. Reported periods are
 sampled execution-loop intervals on the host.
+
+## 4. Compare asynchronous action execution
+
+From the repository root, use the same checkpoint, catalog, and output root
+as in section 3. The command uses the archived episode's scheduling settings
+for comparison.
+
+```bash
+MUJOCO_GL=egl python scripts/eval_policy_bus_table.py \
+  --checkpoint "$CHECKPOINT" --catalog "$CATALOG" --episodes 467:468 \
+  --device cuda --inference-mode async --max-steps 1200 --n-action-steps 16 \
+  --lookahead-steps 2 --blend-steps 4 --trace --out "$TRACE_RUN/async"
+python scripts/view_deployment_trace.py --run "$TRACE_RUN/async/episode_0467/timeline"
+```
+
+After the first chunk is ready, async mode uses the wall-clock period from
+`--fps`. A single background request prepares the next chunk while the
+controller advances physics. The automatic prefetch lead uses the startup
+latency until background measurements are available. It then budgets the
+rolling P95 from observation capture to chunk readiness plus one control
+period. Use `--prefetch-lead-steps` to supply a measured budget explicitly.
+
+`--n-action-steps` caps the execution window. The runner fits it within each
+returned chunk after accounting for elapsed control steps, the extra
+`--lookahead-steps` offset, and the `--blend-steps` overlap reservation. At a
+handoff, sigmoid weights combine predictions for the same control step.
+If the next chunk arrives late, the runner uses the valid tail for up to
+the estimated or configured lead budget. It ends the rollout with
+`action_buffer_exhausted` when the budget or horizon runs out.
+
+In the viewer, read **Background requests with commands**, **Command gap
+P95 / max**, **Missed control ticks**, and **Buffer underruns**. Command gaps
+use executor consumption timestamps. Select a chunk to see its observation
+and activation steps, first prediction index, effective execution window,
+and handoff command gap. Select a blended step to check both source indices
+and weights.
+
+Each `result.json` also records tail execution, observed prefetch leads,
+execution windows, and returned chunk lengths. Each run saves its own
+`rollout.mp4` and raw events alongside the placement result.
 
 [Extension development guide](deployment-trace-development.md)

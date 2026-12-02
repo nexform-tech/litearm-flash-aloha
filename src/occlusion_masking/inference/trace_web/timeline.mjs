@@ -21,7 +21,7 @@ export class Timeline {
       if (!episode) {
         episode = {
           id: data.episode_id, observations: new Map(), requests: new Map(), chunks: new Map(),
-          commands: new Map(), feedback: [], first: event.t_ns, last: event.t_ns,
+          commands: new Map(), feedback: [], controlFaults: [], first: event.t_ns, last: event.t_ns,
         };
         this.episodes.set(episode.id, episode);
       }
@@ -42,6 +42,8 @@ export class Timeline {
         }
         case "command_dispatched": entry(episode.commands, data.command_id).dispatched = event; break;
         case "command_consumed": entry(episode.commands, data.command_id).consumed = event; break;
+        case "control_ticks_missed":
+        case "action_buffer_exhausted": episode.controlFaults.push(event); break;
         case "feedback":
           episode.feedback.push(event);
           if (data.command_id != null) entry(episode.commands, data.command_id).feedback = event;
@@ -77,9 +79,23 @@ export function percentile(values, fraction) {
   return sorted[lower] + (sorted[Math.ceil(rank)] - sorted[lower]) * (rank - lower);
 }
 
+function bound(times, timestamp, inclusive = false) {
+  let low = 0;
+  let high = times.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (times[middle] < timestamp || (inclusive && times[middle] === timestamp)) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 export function projectEpisode(episode, traceClosed = false) {
   const commands = [...episode.commands.values()].filter(record => record.dispatched)
     .sort((a, b) => a.dispatched.t_ns - b.dispatched.t_ns);
+  const consumedTimes = commands.filter(command => command.consumed)
+    .map(command => command.consumed.t_ns).sort((a, b) => a - b);
+  const commandGaps = consumedTimes.slice(1).map((time, index) => (time - consumedTimes[index]) / 1e6);
   const uses = new Map();
   const firstUse = new Map();
   for (const command of commands) {
@@ -103,6 +119,9 @@ export function projectEpisode(episode, traceClosed = false) {
     const request = episode.requests.get(received.data.request_id);
     const observation = request?.start && episode.observations.get(request.start.data.observation_id);
     const first = firstUse.get(id);
+    const firstIndex = first ? bound(consumedTimes, first.t_ns) : 0;
+    const fullyDiscarded = stored.discards?.find(({data}) => data.start === 0 && data.stop >= received.data.actions.length);
+    const readyEnd = stored.activated ?? fullyDiscarded ?? episode.end;
     const discarded = new Map();
     for (const {data} of stored.discards ?? []) {
       if (!Number.isInteger(data.start) || !Number.isInteger(data.stop)) continue;
@@ -123,6 +142,11 @@ export function projectEpisode(episode, traceClosed = false) {
     });
     chunks.push({
       id, received, activated: stored.activated, steps, first,
+      observationStep: observation?.data.control_step,
+      readyUntilNs: Math.max(received.t_ns, readyEnd?.t_ns ?? episode.last),
+      captureToReadyMs: elapsed(received, observation),
+      readyToActiveMs: elapsed(stored.activated, received),
+      handoffGapMs: firstIndex > 0 ? (first.t_ns - consumedTimes[firstIndex - 1]) / 1e6 : null,
       waitMs: elapsed(first, received), endToEndMs: elapsed(first, observation),
     });
   }
@@ -130,7 +154,12 @@ export function projectEpisode(episode, traceClosed = false) {
 
   const requests = [...episode.requests.entries()].map(([id, record]) => ({
     id, ...record, mode: record.start?.data.mode ?? record.finish?.data.mode,
+    background: record.start?.data.background,
     durationMs: elapsed(record.finish, record.start),
+    commandsDuring: record.start
+      ? Math.max(0, bound(consumedTimes, record.finish?.t_ns ?? episode.last, !record.finish)
+        - bound(consumedTimes, record.start.t_ns, true))
+      : null,
     serverMs: Number.isFinite(record.finish?.data.server_inference_ns)
       ? record.finish.data.server_inference_ns / 1e6 : null,
   })).sort((a, b) => (a.start?.t_ns ?? a.finish.t_ns) - (b.start?.t_ns ?? b.finish.t_ns));
@@ -138,10 +167,16 @@ export function projectEpisode(episode, traceClosed = false) {
   const samples = requests.filter(request => request.durationMs !== null && request.finish.data.status === "ok");
   const local = samples.filter(request => request.mode === "local").map(request => request.durationMs);
   const remote = samples.filter(request => request.mode === "remote").map(request => request.durationMs);
+  const missedTicks = episode.controlFaults.filter(event => event.type === "control_ticks_missed")
+    .reduce((total, {data}) => total + (Number.isInteger(data.skipped) && data.skipped > 0 ? data.skipped : 0), 0);
   return {
     chunks, activeChunks: activeChunkWindows(chunks, episode.end?.t_ns ?? episode.last),
     commands, requests, observations: [...episode.observations.values()], feedback: episode.feedback,
-    confirmedCommands: commands.filter(command => command.consumed).length,
+    confirmedCommands: consumedTimes.length,
+    commandGapP95Ms: percentile(commandGaps, .95),
+    commandGapMaxMs: commandGaps.reduce((max, gap) => max === null || gap > max ? gap : max, null),
+    controlFaults: episode.controlFaults, missedTicks,
+    bufferUnderruns: episode.controlFaults.filter(event => event.type === "action_buffer_exhausted").length,
     localP95Ms: percentile(local, .95), remoteP95Ms: percentile(remote, .95),
     endToEndP95Ms: percentile(chunks.map(chunk => chunk.endToEndMs).filter(value => value !== null), .95),
   };
